@@ -58,42 +58,71 @@ EVENT_LABELS = {
 }
 
 CSS = """
-:root { color-scheme: light; --bg:#f3efe6; --ink:#1d1a16; --muted:#6b6258; --card:#fffdf8; --line:#ddd4c6; --accent:#1f4d3a; --danger:#8a2b2b; }
+:root { color-scheme: light; --bg:#f3efe6; --ink:#1d1a16; --muted:#6b6258; --card:#fffdf8; --line:#ddd4c6; --accent:#1f4d3a; --danger:#8a2b2b; --tap:44px; }
 * { box-sizing: border-box; }
-body { margin:0; font: 15px/1.45 "Iowan Old Style", "Palatino Linotype", Palatino, serif; background:var(--bg); color:var(--ink); }
-a { color: var(--accent); }
-header { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:16px 20px; border-bottom:1px solid var(--line); background:#efe8da; }
+html { -webkit-text-size-adjust: 100%; }
+html, body { max-width: 100%; overflow-x: hidden; }
+body { margin:0; font: 16px/1.45 "Iowan Old Style", "Palatino Linotype", Palatino, serif; background:var(--bg); color:var(--ink); }
+a { color: var(--accent); overflow-wrap: anywhere; word-break: break-word; }
+header { display:flex; justify-content:space-between; align-items:center; gap:10px 16px; padding:12px 16px; border-bottom:1px solid var(--line); background:#efe8da; flex-wrap:wrap; }
 header h1 { margin:0; font-size:1.25rem; }
-nav { display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
-main { padding:20px; }
+nav { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+nav a { min-height:var(--tap); display:inline-flex; align-items:center; padding:8px 12px; text-decoration:none; border-radius:8px; }
+nav form { display:flex; margin:0; }
+main { padding:16px; max-width:100%; }
 .muted { color:var(--muted); }
-.board { display:flex; gap:12px; overflow-x:auto; padding-bottom:12px; align-items:flex-start; }
-.column { flex:0 0 260px; background:#e9e1d2; border:1px solid var(--line); border-radius:12px; min-height:180px; }
-.column h2 { margin:0; padding:12px 12px 8px; font-size:0.95rem; display:flex; justify-content:space-between; }
+.wrap, .card, .card h2, .card h3, .job-detail, .history li, .agenda article, .login, .meta, p, td, th { overflow-wrap:anywhere; word-break:break-word; }
+.status-jumps { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 16px; }
+.status-jumps a { min-height:var(--tap); display:inline-flex; align-items:center; gap:6px; padding:8px 12px; border-radius:999px; background:#efe8da; border:1px solid var(--line); color:var(--ink); text-decoration:none; }
+.status-jumps .count { color:var(--muted); }
+.board { display:flex; gap:12px; overflow-x:auto; padding-bottom:12px; align-items:flex-start; -webkit-overflow-scrolling:touch; }
+.column { flex:0 0 260px; background:#e9e1d2; border:1px solid var(--line); border-radius:12px; min-height:180px; scroll-margin-top:12px; }
+.column h2 { margin:0; padding:12px 12px 8px; font-size:0.95rem; display:flex; justify-content:space-between; gap:8px; }
 .column .count { color:var(--muted); font-weight:normal; }
 .cards { display:flex; flex-direction:column; gap:10px; padding:0 10px 12px; }
-.card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px; }
-.card h3 { margin:0 0 4px; font-size:1rem; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; }
+.card h2, .card h3 { margin:0 0 4px; font-size:1.05rem; }
+.card-link, .back-link { min-height:var(--tap); display:inline-flex; align-items:center; }
 .meta { font-size:0.88rem; color:var(--muted); }
-.badge { display:inline-block; margin-top:6px; padding:2px 8px; border-radius:999px; background:#dce8e1; color:#1f4d3a; font-size:0.78rem; }
-.actions { display:flex; gap:8px; margin-top:8px; }
-button, .button { appearance:none; border:0; border-radius:8px; padding:6px 10px; background:var(--accent); color:white; cursor:pointer; font:inherit; text-decoration:none; display:inline-block; }
+.badge { display:inline-block; margin-top:6px; padding:4px 8px; border-radius:999px; background:#dce8e1; color:#1f4d3a; font-size:0.78rem; }
+.actions { display:flex; gap:8px; margin-top:10px; }
+.actions form { flex:1 1 0; margin:0; }
+.actions button { width:100%; }
+button, .button { appearance:none; border:0; border-radius:8px; padding:10px 14px; min-height:var(--tap); background:var(--accent); color:white; cursor:pointer; font:inherit; font-size:16px; text-decoration:none; display:inline-flex; align-items:center; justify-content:center; }
 button.danger { background:var(--danger); }
 button.secondary, .button.secondary { background:#5c564c; }
 form.inline { display:inline; }
-details.rejected { margin-top:18px; background:#e9e1d2; border:1px solid var(--line); border-radius:12px; padding:10px 12px; }
-details.rejected summary { cursor:pointer; font-weight:bold; }
+details.rejected { margin-top:18px; background:#e9e1d2; border:1px solid var(--line); border-radius:12px; padding:10px 12px; scroll-margin-top:12px; }
+details.rejected summary { cursor:pointer; font-weight:bold; min-height:var(--tap); display:flex; align-items:center; }
 .login { max-width:360px; margin:12vh auto; background:var(--card); padding:24px; border-radius:12px; border:1px solid var(--line); }
-.login input[type=password] { width:100%; padding:8px; margin:8px 0 12px; font:inherit; }
+.login h1 { margin-top:0; }
+.login label { display:block; }
+.login input[type=password] { width:100%; padding:12px; margin:8px 0 12px; font:inherit; font-size:16px; min-height:var(--tap); border:1px solid var(--line); border-radius:8px; background:#fff; }
+.login button { width:100%; }
 .error { color:var(--danger); }
-.cal-nav { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; }
-table.month { width:100%; border-collapse:collapse; background:var(--card); }
+.cal-nav { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px; flex-wrap:wrap; }
+.cal-nav h2 { margin:0; font-size:1.15rem; text-align:center; flex:1 1 auto; }
+.month-wrap { width:100%; max-width:100%; }
+table.month { width:100%; border-collapse:collapse; background:var(--card); table-layout:fixed; }
 table.month th, table.month td { border:1px solid var(--line); vertical-align:top; width:14.28%; padding:6px; }
 table.month th { height:auto; background:#efe8da; }
 table.month td { height:110px; }
 table.month td.other { background:#f7f3ea; color:var(--muted); }
 table.month td.today { outline:2px solid var(--accent); outline-offset:-2px; }
-.event { display:block; margin:3px 0; padding:3px 6px; border-radius:6px; font-size:0.75rem; text-decoration:none; color:inherit; }
+.day-num { font-size:0.88rem; color:var(--muted); }
+.day-dots { display:none; }
+.dot { width:7px; height:7px; border-radius:50%; display:inline-block; background:#1f4d3a; }
+.dot.event-meeting { background:#2b5f8a; }
+.dot.event-meeting_cancelled { background:#8a8680; }
+.dot.event-proposed { background:#8a6d1f; }
+.dot.event-accepted { background:#1f4d3a; }
+.dot.event-rejected, .dot.event-declined { background:#8a2b2b; }
+.dot.event-applied { background:#2f4f78; }
+.dot.event-waiting_confirmation, .dot.event-waiting_hr, .dot.event-waiting_interview, .dot.event-waiting_decision { background:#8a5a22; }
+.dot.event-offer { background:#1f6b38; }
+.dot.event-closed { background:#5c564c; }
+.dot-count { font-size:0.7rem; color:var(--muted); }
+.event { display:block; margin:3px 0; padding:3px 6px; border-radius:6px; font-size:0.75rem; text-decoration:none; color:inherit; overflow-wrap:anywhere; }
 .event-meeting { background:#d9e7f5; }
 .event-meeting_cancelled { background:#ececec; text-decoration:line-through; }
 .event-proposed { background:#efe6c9; }
@@ -104,10 +133,36 @@ table.month td.today { outline:2px solid var(--accent); outline-offset:-2px; }
 .event-offer { background:#d4edd8; }
 .event-closed { background:#e4e0d8; }
 .agenda { margin-top:24px; }
-.agenda article { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin:8px 0; }
+.agenda article { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; margin:8px 0; }
+.agenda a, .history a, .job-detail a { min-height:var(--tap); display:inline-flex; align-items:center; }
 .history { list-style:none; padding:0; }
-.history li { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin:8px 0; }
+.history li { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; margin:8px 0; }
 .legend { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
+.job-detail { margin-bottom:16px; }
+.meetings { display:flex; flex-direction:column; gap:10px; }
+@media (max-width: 800px) {
+  header { padding:10px 12px; }
+  header h1 { width:100%; }
+  nav { width:100%; }
+  nav a, nav button { flex:1 1 auto; justify-content:center; }
+  main { padding:12px; }
+  .board { flex-direction:column; overflow-x:visible; }
+  .column { flex:1 1 auto; width:100%; min-height:0; }
+  .actions { flex-direction:column; }
+  .login { margin:24px auto; max-width:none; padding:20px 16px; }
+  .cal-nav .button { min-width:96px; }
+  table.month th, table.month td { padding:4px 2px; }
+  table.month td { height:54px; }
+  table.month th { font-size:0.72rem; text-align:center; padding:8px 2px; }
+  .day-num { text-align:center; font-size:0.8rem; }
+  .day-events { display:none; }
+  .day-dots { display:flex; justify-content:center; align-items:center; gap:3px; flex-wrap:wrap; min-height:12px; margin-top:4px; }
+  .legend .event { font-size:0.72rem; }
+  .card a { min-height:var(--tap); display:inline-flex; align-items:center; }
+}
+@media (min-width: 801px) {
+  .day-dots { display:none; }
+}
 """
 
 
@@ -205,6 +260,19 @@ def _job_decision(event: dict[str, Any], session: dict[str, Any], path: str) -> 
     return redirect("/")
 
 
+def _status_jumps(grouped: dict[str, list[dict[str, Any]]]) -> str:
+    links = []
+    for status in BOARD_COLUMNS:
+        count = len(grouped.get(status, []))
+        links.append(
+            f"<a href='#status-{html.escape(status)}'>{html.escape(STATUS_LABELS[status])} "
+            f"<span class='count'>{count}</span></a>"
+        )
+    rejected_count = len(grouped.get("rejected", []))
+    links.append(f"<a href='#status-rejected'>Rejected <span class='count'>{rejected_count}</span></a>")
+    return f"<nav class='status-jumps' aria-label='Jump to status'>{''.join(links)}</nav>"
+
+
 def _board_page(session: dict[str, Any]) -> str:
     grouped = jobs_by_status()
     columns = []
@@ -212,7 +280,7 @@ def _board_page(session: dict[str, Any]) -> str:
         jobs = grouped.get(status, [])
         cards = "".join(_job_card(job, session, show_actions=(status == "proposed")) for job in jobs) or "<p class='muted'>None</p>"
         columns.append(
-            f"<section class='column' data-status='{html.escape(status)}'>"
+            f"<section class='column' id='status-{html.escape(status)}' data-status='{html.escape(status)}'>"
             f"<h2>{html.escape(STATUS_LABELS[status])} <span class='count'>{len(jobs)}</span></h2>"
             f"<div class='cards'>{cards}</div></section>"
         )
@@ -220,8 +288,9 @@ def _board_page(session: dict[str, Any]) -> str:
     rejected_cards = "".join(_job_card(job, session, show_actions=False) for job in rejected) or "<p class='muted'>None</p>"
     body = f"""
     <p class="muted">Review proposed jobs, then track accepted applications across the board.</p>
+    {_status_jumps(grouped)}
     <div class="board">{''.join(columns)}</div>
-    <details class="rejected">
+    <details class="rejected" id="status-rejected">
       <summary>Rejected ({len(rejected)})</summary>
       <div class="cards">{rejected_cards}</div>
     </details>
@@ -237,7 +306,7 @@ def _job_card(job: dict[str, Any], session: dict[str, Any], show_actions: bool) 
     if job.get("status") in WAITING_STATUSES and job.get("waiting_on"):
         bits.append(f"<div class='badge'>Waiting on {html.escape(job['waiting_on'])}</div>")
     bits.append(_safe_link(job.get("url"), "Job posting"))
-    bits.append(f"<div><a href='/jobs/{quote(job['id'])}'>History and meetings</a></div>")
+    bits.append(f"<div><a class='card-link' href='/jobs/{quote(job['id'])}'>History and meetings</a></div>")
     if show_actions:
         csrf = html.escape(session["csrf"], quote=True)
         job_id = html.escape(job["id"], quote=True)
@@ -268,9 +337,13 @@ def _calendar_page(session: dict[str, Any], month: str | None) -> str:
                 classes.append("other")
             if iso == view["today"]:
                 classes.append("today")
-            items = "".join(_calendar_event(event) for event in events_by_day.get(iso, []))
+            day_events = events_by_day.get(iso, [])
+            items = "".join(_calendar_event(event) for event in day_events)
             class_attr = f" class='{' '.join(classes)}'" if classes else ""
-            cells.append(f"<td{class_attr}><div class='meta'>{day.day}</div>{items}</td>")
+            cells.append(
+                f"<td{class_attr}><div class='day-num'>{day.day}</div>"
+                f"<div class='day-events'>{items}</div>{_calendar_dots(day_events)}</td>"
+            )
         rows.append("<tr>" + "".join(cells) + "</tr>")
     legend = "".join(
         f"<span class='event event-{html.escape(kind)}'>{html.escape(label)}</span>"
@@ -285,10 +358,12 @@ def _calendar_page(session: dict[str, Any], month: str | None) -> str:
       <a class="button secondary" href="/calendar?month={html.escape(view['next_month'], quote=True)}">Next</a>
     </div>
     <div class="legend">{legend}</div>
-    <table class="month">
-      <thead><tr><th>Mon</th><th>Tue</th><th>Wed</th><th>Thu</th><th>Fri</th><th>Sat</th><th>Sun</th></tr></thead>
-      <tbody>{''.join(rows)}</tbody>
-    </table>
+    <div class="month-wrap">
+      <table class="month">
+        <thead><tr><th>Mon</th><th>Tue</th><th>Wed</th><th>Thu</th><th>Fri</th><th>Sat</th><th>Sun</th></tr></thead>
+        <tbody>{''.join(rows)}</tbody>
+      </table>
+    </div>
     <section class="agenda">
       <h2>Upcoming agenda</h2>
       {agenda}
@@ -307,6 +382,17 @@ def _calendar_event(event: dict[str, Any]) -> str:
     )
 
 
+def _calendar_dots(events: list[dict[str, Any]]) -> str:
+    if not events:
+        return "<div class='day-dots' aria-hidden='true'></div>"
+    dots = "".join(
+        f"<span class='dot event-{html.escape(event.get('type') or 'proposed')}'></span>"
+        for event in events[:3]
+    )
+    count = f"<span class='dot-count'>{len(events)}</span>"
+    return f"<div class='day-dots' aria-hidden='true'>{dots}{count}</div>"
+
+
 def _agenda_item(event: dict[str, Any]) -> str:
     kind = event.get("type") or "proposed"
     parts = [
@@ -323,7 +409,7 @@ def _agenda_item(event: dict[str, Any]) -> str:
         parts.append("<div class='meta'>Participants: " + html.escape(", ".join(str(item) for item in participants)) + "</div>")
     if event.get("link"):
         parts.append(_safe_link(event.get("link"), "Meeting link"))
-    parts.append(f"<div><a href='/jobs/{quote(str(event.get('job_id', '')))}'>Open job</a></div>")
+    parts.append(f"<div><a class='card-link' href='/jobs/{quote(str(event.get('job_id', '')))}'>Open job</a></div>")
     return f"<article>{''.join(parts)}</article>"
 
 
@@ -371,19 +457,19 @@ def _job_page(session: dict[str, Any], job: dict[str, Any]) -> str:
             "</div>"
         )
     body = f"""
-    <p><a href="/">Back to board</a></p>
-    <article class="card">
+    <p><a class="back-link" href="/">Back to board</a></p>
+    <article class="card job-detail">
       <h2>{html.escape(job['title'])}</h2>
       <p>{html.escape(job['company'])}</p>
       <p class="meta">{html.escape(STATUS_LABELS.get(job['status'], job['status']))}</p>
       {waiting}
       <p class="meta">{html.escape(' · '.join(part for part in (job.get('location'), job.get('salary')) if part))}</p>
-      <p>{html.escape(job.get('summary') or '')}</p>
+      <p class="wrap">{html.escape(job.get('summary') or '')}</p>
       {_safe_link(job.get('url'), 'Job posting')}
       {actions}
     </article>
     <h2>Meetings</h2>
-    {''.join(meetings) or "<p class='muted'>No meetings.</p>"}
+    <div class="meetings">{''.join(meetings) or "<p class='muted'>No meetings.</p>"}</div>
     <h2>History</h2>
     <ul class="history">{''.join(history) or "<li class='muted'>No history.</li>"}</ul>
     """
@@ -403,9 +489,12 @@ def _display_time(value: str | None) -> str:
 
 def _safe_link(url: str | None, label: str) -> str:
     if url and is_http_url(url):
-        return f"<div><a href='{html.escape(url, quote=True)}' rel='noopener noreferrer'>{html.escape(label)}</a></div>"
+        return (
+            f"<div class='wrap'><a class='card-link' href='{html.escape(url, quote=True)}' "
+            f"rel='noopener noreferrer'>{html.escape(label)}</a></div>"
+        )
     if url:
-        return f"<div class='meta'>{html.escape(url)}</div>"
+        return f"<div class='meta wrap'>{html.escape(url)}</div>"
     return ""
 
 
