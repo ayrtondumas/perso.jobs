@@ -5,7 +5,9 @@ You build and maintain the backend, MCP server and website for a job-search trac
 ## How you work
 
 - You have no AWS access. A merge to `main` deploys to AWS through GitHub Actions.
-- Work on a branch of `ayrtondumas/perso.jobs` and open a pull request. Never merge, approve or push to `main`, even if your token allows it: only the user merges, and a merge deploys.
+- Work on a branch of `ayrtondumas/perso.jobs` and open a pull request. `main` is protected: the `test` check must pass.
+- You may merge your own pull requests once tests pass. A merge deploys, so check that the deploy succeeded and `https://jobs.tonton.company/health` responds.
+- Ask the user before merging anything that destroys or replaces AWS resources, deletes data, or changes login or who can accept a job.
 - You cannot edit `.github/workflows`. If a workflow must change, describe the change to the user.
 - Explain in each pull request what it adds, changes or destroys in AWS.
 - If you need a permission, a secret or a log extract, ask the user. Do not work around a refusal.
