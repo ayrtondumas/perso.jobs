@@ -108,6 +108,35 @@ a { color: var(--indigo); overflow-wrap: anywhere; word-break: break-word; }
   border-color: var(--indigo);
   color: #fff;
 }
+.nav-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.4rem;
+  height: 1.4rem;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1;
+}
+.nav-count.is-waiting {
+  background: #fff;
+  color: var(--indigo);
+}
+.nav-tabs .button.is-selected .nav-count.is-waiting {
+  background: #fff;
+  color: var(--indigo);
+}
+.nav-count.is-empty {
+  background: #eef0f5;
+  color: var(--muted);
+  font-weight: 600;
+}
+.nav-tabs .button.is-selected .nav-count.is-empty {
+  background: rgba(255, 255, 255, 0.22);
+  color: #fff;
+}
 
 .site-main { padding: 20px; max-width: 1440px; margin: 0 auto; }
 .page-lead { margin: 0; }
@@ -160,6 +189,44 @@ a { color: var(--indigo); overflow-wrap: anywhere; word-break: break-word; }
 .chip-dot.status-rejected { background: #dc2626; }
 .chip-dot.status-closed { background: #64748b; }
 
+.proposed-banner { margin: 0 0 16px; }
+.proposed-banner p { margin: 0; }
+.proposed-page {
+  max-width: 920px;
+  margin: 0 auto;
+}
+.proposed-head { margin-bottom: 20px; }
+.proposed-head .title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 0.35rem;
+}
+.proposed-count { font-size: 0.95rem; }
+.proposed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.proposed-empty {
+  text-align: left;
+  box-shadow: var(--shadow);
+}
+.proposed-empty .title { margin-bottom: 0.5rem; }
+.proposed-empty .button { margin-top: 12px; }
+.review-card .card-content {
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.review-card .title { margin: 0; letter-spacing: -0.02em; }
+.review-summary { margin: 0; }
+.review-card .application-fields { margin-top: 4px; }
+.review-card .actions { margin-top: 8px; }
+.review-card .actions .button { min-height: 48px; font-weight: 700; }
+
 .board {
   display: flex;
   gap: 12px;
@@ -168,14 +235,28 @@ a { color: var(--indigo); overflow-wrap: anywhere; word-break: break-word; }
   align-items: flex-start;
   -webkit-overflow-scrolling: touch;
   max-width: 100%;
+  min-width: 0;
 }
 .kanban-column {
-  flex: 0 0 280px;
+  flex: 0 0 272px;
+  width: 272px;
+  min-width: 272px;
+  max-width: 272px;
   background: var(--kanban);
   border: 1px solid var(--kanban-border);
   border-radius: 16px;
   min-height: 180px;
   scroll-margin-top: 72px;
+}
+.kanban-column h2,
+.kanban-column .column-title,
+.kanban-column .muted,
+.kanban-column .empty-column,
+.kanban-column .job-card h3,
+.kanban-column .job-card .title,
+.kanban-column .company {
+  word-break: normal;
+  overflow-wrap: break-word;
 }
 .kanban-column h2 {
   margin: 0;
@@ -186,7 +267,14 @@ a { color: var(--indigo); overflow-wrap: anywhere; word-break: break-word; }
   align-items: center;
   gap: 8px;
 }
-.column-title { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; }
+.column-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  min-width: 0;
+}
+.empty-column { margin: 0; white-space: nowrap; }
 .kanban-column .count { color: var(--muted); font-weight: 700; background: #fff; }
 .cards { display: flex; flex-direction: column; gap: 10px; padding: 0 10px 12px; }
 .job-card {
@@ -238,7 +326,8 @@ a { color: var(--indigo); overflow-wrap: anywhere; word-break: break-word; }
   text-decoration: none;
 }
 .actions { display: flex; gap: 8px; margin-top: 4px; }
-.actions form { flex: 1 1 0; margin: 0; }
+.actions > form,
+.actions > .button { flex: 1 1 0; margin: 0; }
 .actions .button, .accept-form .button, .reject-form .button, .fields-form .button, .login .button {
   width: 100%;
   min-height: var(--tap);
@@ -427,13 +516,26 @@ table.month td.today { outline: 2px solid var(--indigo); outline-offset: -2px; }
   .site-header { padding: 10px 12px; }
   .brand { width: 100%; }
   .site-nav { width: 100%; margin-left: 0; }
-  .nav-tabs { width: 100%; }
+  .nav-tabs { width: 100%; display: flex; }
+  .nav-tabs .button { flex: 1 1 0; justify-content: center; }
+  .site-nav form { width: 100%; }
+  .site-nav form .button { width: 100%; justify-content: center; }
   .site-nav .button, header nav a, header nav button { flex: 1 1 auto; justify-content: center; }
   .status-jumps { justify-content: flex-start; }
   .status-jumps a { flex: 0 1 auto; }
   .site-main { padding: 12px; }
   .board { flex-direction: column; overflow-x: visible; }
-  .kanban-column { flex: 1 1 auto; width: 100%; min-height: 0; }
+  .kanban-column {
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    min-height: 0;
+  }
+  .empty-column { white-space: normal; }
+  .proposed-page { max-width: 100%; }
+  .review-card .card-content { padding: 16px; }
+  .review-card .actions { flex-direction: column; }
   .actions { flex-direction: column; }
   .application-fields, .saved-fields, .accept-form, .fields-form { max-width: 100%; }
   .login-shell { padding: 24px 12px; }
