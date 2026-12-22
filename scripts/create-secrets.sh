@@ -13,15 +13,10 @@ put_generated() {
 put_from_env() {
   local path="$1"
   local env_name="$2"
-  local required="$3"
   local value="${!env_name-}"
   if [[ -z "$value" ]]; then
-    if [[ "$required" == "required" ]]; then
-      echo "Set $env_name to write $path" >&2
-      exit 1
-    fi
-    echo "Skipping $path because $env_name is unset"
-    return
+    echo "Set $env_name to write $path" >&2
+    exit 1
   fi
   aws ssm put-parameter --region "$region" --name "$path" --type SecureString \
     --overwrite --value "$value" >/dev/null
@@ -29,6 +24,5 @@ put_from_env() {
 }
 
 put_generated session-secret
-put_from_env /jobs/auth/google/client GOOGLE_CLIENT_ID required
-put_from_env /jobs/auth/google/secret GOOGLE_CLIENT_SECRET required
-put_from_env /jobs/owner-email OWNER_EMAIL optional
+put_from_env /jobs/auth/google/client GOOGLE_CLIENT_ID
+put_from_env /jobs/auth/google/secret GOOGLE_CLIENT_SECRET

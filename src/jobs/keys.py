@@ -3,8 +3,6 @@
 from jobs.tenant import user_pk
 
 PROFILE_SK = "PROFILE"
-MIGRATION_PK = "MIGRATION"
-MIGRATION_SK = "LEGACY"
 TOKEN_SK = "META"
 
 
