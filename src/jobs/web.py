@@ -33,9 +33,9 @@ from jobs.crypto import (
     sign_session,
 )
 from jobs.domain import (
-    BOARD_COLUMNS,
     AppError,
     FieldValidationError,
+    WAITING_STATUSES,
     calendar_view,
     decide_job,
     delete_job,
@@ -104,6 +104,7 @@ STATUS_TONE = {
     "waiting_hr": "is-warning",
     "waiting_interview": "is-warning",
     "waiting_decision": "is-warning",
+    "interviewing": "is-warning",
     "offer": "is-success",
     "declined": "is-danger",
     "closed": "is-light",
@@ -112,7 +113,42 @@ STATUS_TONE = {
 }
 
 FINISHED_STATUSES = {"rejected", "declined", "closed"}
-KANBAN_COLUMNS = tuple(status for status in BOARD_COLUMNS if status != "proposed")
+ACTIVE_BOARD_COLUMNS = (
+    {
+        "id": "accepted",
+        "label": "To apply",
+        "dot": "accepted",
+        "chip": "accepted",
+        "statuses": ("accepted",),
+    },
+    {
+        "id": "applied",
+        "label": "Applied",
+        "dot": "applied",
+        "chip": "applied",
+        "statuses": ("applied", "waiting_confirmation", "waiting_hr"),
+    },
+    {
+        "id": "interviewing",
+        "label": "Interviewing",
+        "dot": "interviewing",
+        "chip": "interviewing",
+        "statuses": ("waiting_interview", "waiting_decision"),
+    },
+    {
+        "id": "offer",
+        "label": "Offer",
+        "dot": "offer",
+        "chip": "offer",
+        "statuses": ("offer",),
+    },
+)
+ARCHIVED_SECTIONS = (
+    ("rejected", "Rejected", "x"),
+    ("declined", "Declined", "x"),
+    ("closed", "Closed", "circle-dot"),
+)
+COLUMN_STATUS_PILLS = WAITING_STATUSES
 REJECT_REASONS = (
     "Too senior",
     "Too junior",
@@ -696,12 +732,25 @@ def _status_chip(status: str, label: str, count: int, href: str) -> str:
     )
 
 
+def _column_jobs(grouped: dict[str, list[dict[str, Any]]], statuses: tuple[str, ...]) -> list[dict[str, Any]]:
+    jobs: list[dict[str, Any]] = []
+    for status in statuses:
+        jobs.extend(grouped.get(status, []))
+    return jobs
+
+
 def _status_jumps(grouped: dict[str, list[dict[str, Any]]]) -> str:
     links = [
-        _status_chip(status, STATUS_LABELS[status], len(grouped.get(status, [])), f"#status-{status}")
-        for status in KANBAN_COLUMNS
+        _status_chip(
+            column["chip"],
+            column["label"],
+            len(_column_jobs(grouped, column["statuses"])),
+            f"#status-{column['id']}",
+        )
+        for column in ACTIVE_BOARD_COLUMNS
     ]
-    links.append(_status_chip("rejected", "Rejected", len(grouped.get("rejected", [])), "#status-rejected"))
+    for status, label, _icon_name in ARCHIVED_SECTIONS:
+        links.append(_status_chip(status, label, len(grouped.get(status, [])), f"#status-{status}"))
     return f"<nav class='status-jumps' aria-label='Jump to status'>{''.join(links)}</nav>"
 
 
@@ -850,21 +899,33 @@ def _onboarding_page(session: dict[str, Any]) -> str:
     return _page("Welcome", body, session, active="board")
 
 
+def _archived_section(status: str, label: str, icon_name: str, jobs: list[dict[str, Any]], session: dict[str, Any]) -> str:
+    cards = "".join(_job_card(job, session, show_actions=False) for job in jobs) or "<p class='muted empty-column'>None</p>"
+    css_class = "rejected" if status == "rejected" else "archived"
+    return (
+        f"<details class=\"{css_class}\" id='status-{html.escape(status)}'>"
+        f"<summary>{icon(icon_name)} {html.escape(label)} ({len(jobs)})</summary>"
+        f"<div class='cards'>{cards}</div></details>"
+    )
+
+
 def _board_page(session: dict[str, Any], notice: str = "") -> str:
     grouped = jobs_by_status()
     columns = []
-    for status in KANBAN_COLUMNS:
-        jobs = grouped.get(status, [])
+    for column in ACTIVE_BOARD_COLUMNS:
+        jobs = _column_jobs(grouped, column["statuses"])
         cards = "".join(_job_card(job, session, show_actions=False) for job in jobs) or "<p class='muted empty-column'>None</p>"
         columns.append(
-            f"<section class='kanban-column' id='status-{html.escape(status)}' data-status='{html.escape(status)}'>"
-            f"<h2><span class='column-title'><span class='chip-dot status-{html.escape(status)}'></span>"
-            f"{html.escape(STATUS_LABELS[status])}</span>"
+            f"<section class='kanban-column' id='status-{html.escape(column['id'])}' data-status='{html.escape(column['id'])}'>"
+            f"<h2><span class='column-title'><span class='chip-dot status-{html.escape(column['dot'])}'></span>"
+            f"{html.escape(column['label'])}</span>"
             f"<span class='tag is-rounded is-light count'>{len(jobs)}</span></h2>"
             f"<div class='cards'>{cards}</div></section>"
         )
-    rejected = grouped.get("rejected", [])
-    rejected_cards = "".join(_job_card(job, session, show_actions=False) for job in rejected) or "<p class='muted empty-column'>None</p>"
+    archived = "".join(
+        _archived_section(status, label, icon_name, grouped.get(status, []), session)
+        for status, label, icon_name in ARCHIVED_SECTIONS
+    )
     active = _active_job_count(grouped)
     noun = "job" if active == 1 else "jobs"
     proposed_count = len(grouped.get("proposed", []))
@@ -879,10 +940,7 @@ def _board_page(session: dict[str, Any], notice: str = "") -> str:
     {_notice_banner(notice)}
     {_proposed_banner(proposed_count)}
     <div class="board">{''.join(columns)}</div>
-    <details class="rejected" id="status-rejected">
-      <summary>{icon("x")} Rejected ({len(rejected)})</summary>
-      <div class="cards">{rejected_cards}</div>
-    </details>
+    {archived}
     """
     return _page("Board", body, session, active="board")
 
@@ -985,6 +1043,17 @@ def _waiting_tag(waiting_on: str) -> str:
     )
 
 
+def _status_pill(status: str) -> str:
+    if status not in COLUMN_STATUS_PILLS:
+        return ""
+    tone = STATUS_TONE.get(status, "is-light")
+    return (
+        f"<div class='card-pills'><span class='tag is-light is-rounded {tone} status-pill'>"
+        f"<span class='chip-dot status-{html.escape(status)}'></span>"
+        f"{html.escape(STATUS_LABELS.get(status, status))}</span></div>"
+    )
+
+
 def _job_card(
     job: dict[str, Any],
     session: dict[str, Any],
@@ -1007,6 +1076,9 @@ def _job_card(
         meta_bits.append(f"<span>{icon('banknote')} {html.escape(job['salary'])}</span>")
     if meta_bits:
         bits.append(f"<div class='meta'>{''.join(meta_bits)}</div>")
+    pill = _status_pill(status)
+    if pill:
+        bits.append(pill)
     if job.get("waiting_on"):
         bits.append(_waiting_tag(job["waiting_on"]))
     if status == "offer":
