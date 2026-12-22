@@ -4,23 +4,31 @@ from typing import Any
 from urllib.parse import quote
 
 from jobs.accounts import (
+    GENERIC_LOGIN_ERROR,
+    AuthError,
     TokenError,
     create_mcp_token,
     list_mcp_tokens,
+    login_password_user,
     revoke_mcp_token,
+    signup_password_user,
     upsert_profile,
 )
 from jobs.crypto import (
     COOKIE_NAME,
+    LOGIN_CSRF_COOKIE,
+    LOGIN_CSRF_TTL_SECONDS,
     OAUTH_COOKIE,
     OAUTH_TTL_SECONDS,
     SESSION_TTL_SECONDS,
     clear_cookie_header,
     cookie_header,
     new_token,
+    read_login_csrf,
     read_oauth_state,
     read_session,
     secrets_equal,
+    sign_login_csrf,
     sign_oauth_state,
     sign_session,
 )
@@ -116,6 +124,15 @@ def handle_web(event: dict[str, Any], method: str, path: str) -> dict[str, Any]:
             return redirect("/")
         error_code = query_of(event).get("error") or ""
         return _login_page(LOGIN_ERRORS.get(error_code, ""))
+    if path == "/login" and method == "POST":
+        return _login_submit(event)
+    if path == "/signup" and method == "GET":
+        session = _session(event)
+        if session:
+            return redirect("/")
+        return _signup_page()
+    if path == "/signup" and method == "POST":
+        return _signup_submit(event)
     if path == "/auth/google/start" and method == "GET":
         return _google_start(event)
     if path == "/auth/google/callback" and method == "GET":
@@ -186,7 +203,34 @@ def _csrf_ok(session: dict[str, Any], provided: str | None) -> bool:
     return secrets_equal(provided, session.get("csrf"))
 
 
-def _login_page(error: str = "") -> dict[str, Any]:
+def _preauth_csrf() -> tuple[str, str | None]:
+    csrf = new_token()
+    try:
+        cookie = cookie_header(
+            LOGIN_CSRF_COOKIE,
+            sign_login_csrf(session_secret(), csrf),
+            max_age=LOGIN_CSRF_TTL_SECONDS,
+        )
+    except Exception:
+        cookie = None
+    return csrf, cookie
+
+
+def _preauth_csrf_ok(event: dict[str, Any], provided: str | None) -> bool:
+    try:
+        expected = read_login_csrf(session_secret(), cookies_of(event).get(LOGIN_CSRF_COOKIE))
+    except Exception:
+        return False
+    return secrets_equal(provided, expected)
+
+
+def _auth_cookies(csrf_cookie: str | None) -> list[str] | None:
+    return [csrf_cookie] if csrf_cookie else None
+
+
+def _login_page(error: str = "", *, email: str = "", status: int | None = None) -> dict[str, Any]:
+    csrf, csrf_cookie = _preauth_csrf()
+    email_value = html.escape(email, quote=True)
     body = f"""
     <div class="login-shell">
       <div class="box login">
@@ -194,15 +238,150 @@ def _login_page(error: str = "") -> dict[str, Any]:
           <span class="brand-mark">{icon("briefcase", 18)}</span>
           <h1 class="title is-4">Jobs Tracker</h1>
         </div>
-        <p class="muted">Sign in with Google to open your job-search tracker.</p>
+        <p class="muted">Sign in to open your job-search tracker.</p>
         {"<p class='error'>" + html.escape(error) + "</p>" if error else ""}
         <p class="login-action">
           <a class="button is-link is-fullwidth" href="/auth/google/start">{icon("lock")} Sign in with Google</a>
         </p>
+        <p class="login-divider"><span>or</span></p>
+        <form method="post" action="/login">
+          <input type="hidden" name="csrf" value="{html.escape(csrf, quote=True)}">
+          <div class="field">
+            <label class="label" for="login-email">Email</label>
+            <div class="control">
+              <input class="input" id="login-email" type="email" name="email" value="{email_value}" autocomplete="username" required>
+            </div>
+          </div>
+          <div class="field">
+            <label class="label" for="login-password">Password</label>
+            <div class="control">
+              <input class="input" id="login-password" type="password" name="password" autocomplete="current-password" required>
+            </div>
+          </div>
+          <button class="button is-link is-fullwidth" type="submit">{icon("user")} Sign in with email</button>
+        </form>
+        <p class="login-switch muted">Need an account? <a href="/signup">Create an account</a></p>
       </div>
     </div>
     """
-    return html_response(200 if not error else 401, _document("Sign in", body))
+    code = status if status is not None else (200 if not error else 401)
+    return html_response(code, _document("Sign in", body), cookies=_auth_cookies(csrf_cookie))
+
+
+def _signup_page(
+    error: str = "",
+    *,
+    email: str = "",
+    name: str = "",
+    field_errors: dict[str, str] | None = None,
+    status: int | None = None,
+) -> dict[str, Any]:
+    csrf, csrf_cookie = _preauth_csrf()
+    errors = field_errors or {}
+    body = f"""
+    <div class="login-shell">
+      <div class="box login">
+        <div class="brand login-brand">
+          <span class="brand-mark">{icon("briefcase", 18)}</span>
+          <h1 class="title is-4">Create an account</h1>
+        </div>
+        <p class="muted">Sign up with email and password. You can also use Google from the sign-in page.</p>
+        {"<p class='error'>" + html.escape(error) + "</p>" if error else ""}
+        <form method="post" action="/signup">
+          <input type="hidden" name="csrf" value="{html.escape(csrf, quote=True)}">
+          {_auth_field("signup-email", "Email", "email", "email", email, "username", errors.get("email", ""), required=True)}
+          {_auth_field("signup-name", "Name", "text", "name", name, "name", errors.get("name", ""), required=False)}
+          {_auth_field("signup-password", "Password", "password", "password", "", "new-password", errors.get("password", ""), required=True, help_text="At least 10 characters.")}
+          {_auth_field("signup-confirm", "Confirm password", "password", "confirm", "", "new-password", errors.get("confirm", ""), required=True)}
+          <button class="button is-link is-fullwidth" type="submit">{icon("user")} Create account</button>
+        </form>
+        <p class="login-switch muted">Already have an account? <a href="/login">Sign in</a></p>
+      </div>
+    </div>
+    """
+    code = status if status is not None else (200 if not error else 400)
+    return html_response(code, _document("Create an account", body), cookies=_auth_cookies(csrf_cookie))
+
+
+def _auth_field(
+    field_id: str,
+    label: str,
+    input_type: str,
+    name: str,
+    value: str,
+    autocomplete: str,
+    error: str,
+    *,
+    required: bool,
+    help_text: str = "",
+) -> str:
+    invalid = " aria-invalid='true'" if error else ""
+    invalid_class = " is-danger" if error else ""
+    required_attr = " required" if required else ""
+    value_attr = "" if input_type == "password" else f" value='{html.escape(value, quote=True)}'"
+    help_html = f"<p class='help'>{html.escape(help_text)}</p>" if help_text else ""
+    error_html = f"<p class='help is-danger field-error'>{html.escape(error)}</p>" if error else ""
+    optional = "" if required else " <span class='muted'>(optional)</span>"
+    return (
+        f"<div class='field'><label class='label' for='{html.escape(field_id, quote=True)}'>"
+        f"{html.escape(label)}{optional}</label>"
+        f"<div class='control'><input class='input{invalid_class}' id='{html.escape(field_id, quote=True)}' "
+        f"type='{html.escape(input_type, quote=True)}' name='{html.escape(name, quote=True)}'{value_attr} "
+        f"autocomplete='{html.escape(autocomplete, quote=True)}'{required_attr}{invalid}></div>"
+        f"{help_html}{error_html}</div>"
+    )
+
+
+def _login_submit(event: dict[str, Any]) -> dict[str, Any]:
+    form = form_of(event)
+    if not _preauth_csrf_ok(event, form.get("csrf")):
+        return html_response(403, _document("Forbidden", "<div class='login-shell'><div class='box login'><p class='error'>Invalid CSRF token.</p></div></div>"))
+    try:
+        identity = login_password_user(email=form.get("email") or "", password=form.get("password") or "")
+    except AuthError:
+        return _login_page(GENERIC_LOGIN_ERROR, email=form.get("email") or "", status=401)
+    except Exception:
+        return _login_page(GENERIC_LOGIN_ERROR, email=form.get("email") or "", status=401)
+    return _issue_session(identity)
+
+
+def _signup_submit(event: dict[str, Any]) -> dict[str, Any]:
+    form = form_of(event)
+    email = form.get("email") or ""
+    name = form.get("name") or ""
+    if not _preauth_csrf_ok(event, form.get("csrf")):
+        return html_response(403, _document("Forbidden", "<div class='login-shell'><div class='box login'><p class='error'>Invalid CSRF token.</p></div></div>"))
+    try:
+        identity = signup_password_user(
+            email=email,
+            password=form.get("password") or "",
+            confirm=form.get("confirm") or "",
+            name=name,
+        )
+    except AuthError as exc:
+        return _signup_page(exc.message, email=email, name=name, field_errors=exc.field_errors, status=exc.status)
+    except Exception:
+        return _signup_page("Could not create the account. Please try again.", email=email, name=name, status=400)
+    return _issue_session(identity)
+
+
+def _issue_session(identity: dict[str, Any]) -> dict[str, Any]:
+    csrf = new_token()
+    session_cookie = cookie_header(
+        COOKIE_NAME,
+        sign_session(
+            session_secret(),
+            user_id=identity["user_id"],
+            email=identity["email"],
+            name=identity["name"],
+            csrf=csrf,
+        ),
+        max_age=SESSION_TTL_SECONDS,
+    )
+    return redirect(
+        "/",
+        cookies=[session_cookie, clear_cookie_header(LOGIN_CSRF_COOKIE), clear_cookie_header(OAUTH_COOKIE)],
+    )
 
 
 def _google_start(event: dict[str, Any]) -> dict[str, Any]:
@@ -240,25 +419,23 @@ def _google_callback(event: dict[str, Any]) -> dict[str, Any]:
     try:
         tokens = exchange_code(event=event, code=code, code_verifier=stored["code_verifier"])
         identity = identity_from_tokens(tokens, stored["nonce"])
-        upsert_profile(user_id=identity["user_id"], email=identity["email"], name=identity["name"])
+        upsert_profile(
+            user_id=identity["user_id"],
+            email=identity["email"],
+            name=identity["name"],
+            auth_provider="google",
+        )
     except OAuthError as exc:
         error = exc.code if exc.code in LOGIN_ERRORS else "signin_failed"
         return redirect(f"/login?error={error}", cookies=[clear_oauth])
     except Exception:
         return redirect("/login?error=signin_failed", cookies=[clear_oauth])
-    csrf = new_token()
-    session_cookie = cookie_header(
-        COOKIE_NAME,
-        sign_session(
-            secret,
-            user_id=identity["user_id"],
-            email=identity["email"],
-            name=identity["name"],
-            csrf=csrf,
-        ),
-        max_age=SESSION_TTL_SECONDS,
-    )
-    return redirect("/", cookies=[session_cookie, clear_oauth])
+    response = _issue_session(identity)
+    cookies = list(response.get("cookies") or [])
+    cookies.append(clear_oauth)
+    response["cookies"] = cookies
+    response["headers"].pop("set-cookie", None)
+    return response
 
 
 def _tokens_page(
