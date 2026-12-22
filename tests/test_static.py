@@ -3,16 +3,20 @@ import hashlib
 from jobs.handler import handler
 from jobs.static_assets import ASSETS, STATIC_ROOT
 
-PERFECTUI_SHA256 = "ad43ec726bc5b9fa12c477743498b5467d37dc6b120fe760e1ab05c26f5bd687"
+BULMA_SHA256 = "67fa26df1ca9e95d8f2adc7c04fa1b15fa3d24257470ebc10cc68b9aab914bee"
 
 
-def test_vendored_perfectui_css_matches_pinned_hash():
-    digest = hashlib.sha256((STATIC_ROOT / "perfectui.css").read_bytes()).hexdigest()
-    assert digest == PERFECTUI_SHA256
-    assert "pui-btn" in (STATIC_ROOT / "perfectui.css").read_text(encoding="utf-8")
-    license_text = (STATIC_ROOT / "perfectui.LICENSE").read_text(encoding="utf-8")
+def test_vendored_bulma_css_matches_pinned_hash():
+    digest = hashlib.sha256((STATIC_ROOT / "bulma.min.css").read_bytes()).hexdigest()
+    assert digest == BULMA_SHA256
+    css = (STATIC_ROOT / "bulma.min.css").read_text(encoding="utf-8")
+    assert "bulma.io v1.0.4" in css
+    assert ".button" in css
+    assert "cdn.jsdelivr.net" not in css
+    license_text = (STATIC_ROOT / "bulma.LICENSE").read_text(encoding="utf-8")
     assert "MIT License" in license_text
-    assert "Christopher Gonçalves" in license_text
+    assert "Jeremy Thomas" in license_text
+    assert not (STATIC_ROOT / "perfectui.css").exists()
 
 
 def test_static_css_is_public_with_cache_and_content_type(make_event):
@@ -24,26 +28,37 @@ def test_static_css_is_public_with_cache_and_content_type(make_event):
         assert response["headers"]["x-content-type-options"] == "nosniff"
         assert response["body"]
         assert "cdn.jsdelivr.net" not in response["body"]
+    bulma = handler(make_event("GET", "/static/bulma.min.css"), None)
+    app = handler(make_event("GET", "/static/app.css"), None)
+    assert bulma["headers"]["content-type"] == "text/css; charset=utf-8"
+    assert app["headers"]["content-type"] == "text/css; charset=utf-8"
+    assert "bulma.io v1.0.4" in bulma["body"]
+    assert "--tap: 44px" in app["body"]
 
 
 def test_unknown_static_asset_is_not_found(make_event):
     missing = handler(make_event("GET", "/static/missing.css"), None)
+    old = handler(make_event("GET", "/static/perfectui.css"), None)
     bare = handler(make_event("GET", "/static"), None)
     posted = handler(make_event("POST", "/static/app.css"), None)
     assert missing["statusCode"] == 404
+    assert old["statusCode"] == 404
     assert bare["statusCode"] == 404
     assert posted["statusCode"] == 404
     assert missing["headers"]["cache-control"] == "no-store"
+    assert old["headers"]["cache-control"] == "no-store"
 
 
 def test_static_rejects_path_traversal(make_event):
     attempts = (
         "/static/../web.py",
         "/static/../../handler.py",
-        "/static/perfectui.css/../../web.py",
+        "/static/bulma.min.css/../../web.py",
         "/static/..%2fweb.py",
         "/static/%2e%2e/handler.py",
         "/static/app.css/../../../etc/passwd",
+        "/static/bulma.LICENSE",
+        "/static/perfectui.css",
         "/static/perfectui.LICENSE",
     )
     for path in attempts:
@@ -62,5 +77,11 @@ def test_html_csp_allows_self_stylesheets_only(make_event):
         "form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
     )
     assert page["headers"]["referrer-policy"] == "no-referrer"
-    assert "/static/perfectui.css" in page["body"]
+    assert "/static/bulma.min.css" in page["body"]
+    assert "/static/app.css" in page["body"]
+    assert "data-theme='light'" in page["body"]
+    assert "perfectui" not in page["body"]
     assert "https://" not in page["body"]
+    assert "<style>" not in page["body"]
+    assert "unsafe-inline" not in csp
+    assert "unsafe-eval" not in csp

@@ -225,7 +225,7 @@ def test_website_accept_requires_fields_and_preserves_proposed_status(make_event
     detail = mcp_tool(make_event, "get_job", {"job_id": job["id"]})[2]
     assert "Cover letter" in board["body"]
     assert "I build reliable systems." in board["body"]
-    assert "Application fields" in board["body"]
+    assert "Accept" in board["body"]
     assert refused["statusCode"] == 400
     assert "required" in refused["body"].lower()
     assert "Draft letter" in refused["body"]
