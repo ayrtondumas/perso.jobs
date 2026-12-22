@@ -30,6 +30,7 @@ from jobs.domain import (
     FieldValidationError,
     calendar_view,
     decide_job,
+    delete_job,
     get_job,
     jobs_by_status,
     update_application_fields,
@@ -139,9 +140,9 @@ def handle_web(event: dict[str, Any], method: str, path: str) -> dict[str, Any]:
 
 def _authenticated(event: dict[str, Any], method: str, path: str, session: dict[str, Any]) -> dict[str, Any]:
     if path == "/" and method == "GET":
-        return html_response(200, _board_page(session))
+        return html_response(200, _board_page(session, notice=_deleted_notice(event)))
     if path == "/suggested" and method == "GET":
-        return html_response(200, _suggested_page(session))
+        return html_response(200, _suggested_page(session, notice=_deleted_notice(event)))
     if path == "/proposed" and method == "GET":
         return redirect("/suggested")
     if path == "/calendar" and method == "GET":
@@ -362,13 +363,15 @@ def _tokens_revoke(event: dict[str, Any], session: dict[str, Any], path: str) ->
 
 def _job_post(event: dict[str, Any], session: dict[str, Any], path: str) -> dict[str, Any]:
     parts = path.strip("/").split("/")
-    if len(parts) != 3 or parts[0] != "jobs" or parts[2] not in {"accept", "reject", "fields"}:
+    if len(parts) != 3 or parts[0] != "jobs" or parts[2] not in {"accept", "reject", "fields", "delete"}:
         return html_response(404, _page("Not found", "<p>Not found.</p>", session))
     form = form_of(event)
     if not _csrf_ok(session, form.get("csrf")):
         return html_response(403, _page("Forbidden", "<p>Invalid CSRF token.</p>", session))
     job_id = parts[1]
     action = parts[2]
+    if action == "delete":
+        return _delete_job_post(session, job_id)
     submitted = _application_fields_from_form(form)
     return_to = _safe_return_path(form.get("next"), job_id)
     if action == "fields":
@@ -389,6 +392,30 @@ def _job_post(event: dict[str, Any], session: dict[str, Any], path: str) -> dict
     if return_to == "/suggested":
         return redirect("/suggested")
     return redirect("/")
+
+
+def _deleted_notice(event: dict[str, Any]) -> str:
+    if query_of(event).get("deleted") == "1":
+        return "Job deleted."
+    return ""
+
+
+def _notice_banner(notice: str) -> str:
+    if not notice:
+        return ""
+    return f"<div class='notification is-success is-light deleted-banner'><p>{html.escape(notice)}</p></div>"
+
+
+def _delete_job_post(session: dict[str, Any], job_id: str) -> dict[str, Any]:
+    try:
+        job = get_job(job_id)
+    except AppError as exc:
+        return html_response(exc.status, _page("Job", f"<p class='error'>{html.escape(exc.message)}</p>", session))
+    if not delete_job(session["user_id"], job_id):
+        return html_response(404, _page("Job", "<p class='error'>job not found</p>", session))
+    if job.get("status") == "proposed":
+        return redirect("/suggested?deleted=1")
+    return redirect("/?deleted=1")
 
 
 def _application_fields_from_form(form: dict[str, str]) -> dict[str, str]:
@@ -487,7 +514,7 @@ def _proposed_banner(count: int) -> str:
     )
 
 
-def _board_page(session: dict[str, Any]) -> str:
+def _board_page(session: dict[str, Any], notice: str = "") -> str:
     grouped = jobs_by_status()
     columns = []
     for status in KANBAN_COLUMNS:
@@ -513,6 +540,7 @@ def _board_page(session: dict[str, Any]) -> str:
       </div>
       {_status_jumps(grouped)}
     </div>
+    {_notice_banner(notice)}
     {_proposed_banner(proposed_count)}
     <div class="board">{''.join(columns)}</div>
     <details class="rejected" id="status-rejected">
@@ -529,6 +557,7 @@ def _suggested_page(
     error_message: str = "",
     draft_fields: dict[str, Any] | None = None,
     field_errors: dict[str, str] | None = None,
+    notice: str = "",
 ) -> str:
     grouped = jobs_by_status()
     jobs = grouped.get("proposed", [])
@@ -561,6 +590,7 @@ def _suggested_page(
         <h1 class="title is-3">Suggested jobs <span class="tag is-rounded is-link is-light proposed-count">{count}</span></h1>
         <p class="muted page-lead">{count} {noun} waiting for review. Accept a role to add it to the board, or reject it.</p>
       </div>
+      {_notice_banner(notice)}
       {listing}
     </div>
     """
@@ -875,6 +905,7 @@ def _job_page(
           {_safe_link(job.get('url'), 'Job posting')}
           {saved_fields}
           {actions}
+          {_delete_job_form(job, session)}
         </div>
       </article>
       <div>
@@ -886,6 +917,20 @@ def _job_page(
     </div>
     """
     return _page(job["title"], body, session, active="proposed" if status == "proposed" else "board")
+
+
+def _delete_job_form(job: dict[str, Any], session: dict[str, Any]) -> str:
+    csrf = html.escape(session["csrf"], quote=True)
+    job_id = html.escape(job["id"], quote=True)
+    return (
+        "<details class='delete-job'>"
+        f"<summary class='button is-danger is-outlined is-fullwidth'>{icon('trash')} Delete job</summary>"
+        "<p>This permanently deletes the job, including its history and meetings. This cannot be undone.</p>"
+        f"<form method='post' action='/jobs/{job_id}/delete'>"
+        f"<input type='hidden' name='csrf' value='{csrf}'>"
+        f"<button class='button is-danger is-fullwidth' type='submit'>Confirm permanent delete</button>"
+        "</form></details>"
+    )
 
 
 def _decision_forms(

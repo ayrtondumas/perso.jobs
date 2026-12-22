@@ -59,6 +59,7 @@ Record every change with a timestamp and who made it (`ops` or `user`).
 - Accepted jobs grouped by status
 - Calendar of upcoming meetings
 - History for each job
+- Permanent delete of a job from the job page. Website only, CSRF-protected. MCP has no delete tool.
 
 Escape all job text and allow only `http` and `https` links: it comes from scraped pages.
 

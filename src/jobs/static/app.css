@@ -511,6 +511,23 @@ table.month td.today { outline: 2px solid var(--indigo); outline-offset: -2px; }
 .history-icon { min-width: 28px; justify-content: center; }
 .job-detail { margin-bottom: 16px; box-shadow: var(--shadow); }
 .job-detail .card-content { display: flex; flex-direction: column; gap: 10px; }
+.deleted-banner { margin: 0 0 16px; }
+.deleted-banner p { margin: 0; }
+.delete-job {
+  margin-top: 8px;
+  border: 1px solid #f0c2c2;
+  border-radius: 12px;
+  padding: 8px 10px;
+  background: #fff7f7;
+}
+.delete-job summary {
+  cursor: pointer;
+  min-height: var(--tap);
+  list-style: none;
+}
+.delete-job summary::-webkit-details-marker { display: none; }
+.delete-job p { margin: 10px 0; }
+.delete-job form { margin: 0; }
 .meetings { display: flex; flex-direction: column; gap: 10px; }
 .application-fields { margin-top: 8px; display: flex; flex-direction: column; gap: 10px; }
 .application-fields details {
