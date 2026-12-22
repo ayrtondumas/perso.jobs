@@ -34,7 +34,10 @@ def test_login_page_offers_google_sign_in(make_event):
     assert "Sign in with Google" in page["body"]
     assert 'href="/auth/google/start"' in page["body"] or "href='/auth/google/start'" in page["body"]
     assert "Login secret" not in page["body"]
-    assert 'type="password"' not in page["body"]
+    assert 'action="/login"' in page["body"] or "action='/login'" in page["body"]
+    assert 'href="/signup"' in page["body"] or "href='/signup'" in page["body"]
+    assert "Create an account" in page["body"]
+    assert 'type="password"' in page["body"] or "type='password'" in page["body"]
     assert failed["statusCode"] == 401
     assert "cancelled" in failed["body"].lower()
     assert cookie_value(failed, COOKIE_NAME) in {None, ""}
