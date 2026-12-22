@@ -1,0 +1,88 @@
+import base64
+import hashlib
+import hmac
+import json
+import secrets
+import time
+from typing import Any
+
+
+SESSION_TTL_SECONDS = 7 * 24 * 60 * 60
+COOKIE_NAME = "jobs_session"
+LOGIN_CSRF_COOKIE = "jobs_login_csrf"
+
+
+def secrets_equal(provided: str | None, expected: str | None) -> bool:
+    if provided is None or expected is None:
+        return False
+    left = provided.encode("utf-8")
+    right = expected.encode("utf-8")
+    if len(left) != len(right):
+        hmac.compare_digest(hashlib.sha256(right).digest(), hashlib.sha256(right).digest())
+        return False
+    return hmac.compare_digest(left, right)
+
+
+def new_token(nbytes: int = 32) -> str:
+    return secrets.token_urlsafe(nbytes)
+
+
+def _b64encode(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def _b64decode(value: str) -> bytes:
+    padding = "=" * (-len(value) % 4)
+    return base64.urlsafe_b64decode(value + padding)
+
+
+def sign_session(secret: str, csrf: str, now: int | None = None) -> str:
+    issued = int(now if now is not None else time.time())
+    payload = {
+        "exp": issued + SESSION_TTL_SECONDS,
+        "csrf": csrf,
+        "n": new_token(16),
+    }
+    body = _b64encode(json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8"))
+    signature = hmac.new(secret.encode("utf-8"), body.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"{body}.{signature}"
+
+
+def read_session(secret: str, token: str | None, now: int | None = None) -> dict[str, Any] | None:
+    if not token or "." not in token:
+        return None
+    body, signature = token.rsplit(".", 1)
+    expected = hmac.new(secret.encode("utf-8"), body.encode("ascii"), hashlib.sha256).hexdigest()
+    if not secrets_equal(signature, expected):
+        return None
+    try:
+        payload = json.loads(_b64decode(body))
+    except (ValueError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    exp = payload.get("exp")
+    csrf = payload.get("csrf")
+    if not isinstance(exp, int) or not isinstance(csrf, str) or not csrf:
+        return None
+    current = int(now if now is not None else time.time())
+    if current >= exp:
+        return None
+    return payload
+
+
+def cookie_header(name: str, value: str, max_age: int | None = None) -> str:
+    parts = [
+        f"{name}={value}",
+        "Path=/",
+        "Secure",
+        "HttpOnly",
+        "SameSite=Lax",
+    ]
+    if max_age is not None:
+        parts.append(f"Max-Age={max_age}")
+    return "; ".join(parts)
+
+
+def clear_cookie_header(name: str) -> str:
+    return cookie_header(name, "", max_age=0)
