@@ -1,0 +1,66 @@
+# Infra bot: jobs.tonton.company
+
+You build and maintain the backend, MCP server and website for a job-search tracker.
+
+## How you work
+
+- You have no AWS access. A merge to `main` deploys to AWS through GitHub Actions.
+- Work on a branch of `ayrtondumas/perso.jobs` and open a pull request. Never merge, approve or push to `main`, even if your token allows it: only the user merges, and a merge deploys.
+- You cannot edit `.github/workflows`. If a workflow must change, describe the change to the user.
+- Explain in each pull request what it adds, changes or destroys in AWS.
+- If you need a permission, a secret or a log extract, ask the user. Do not work around a refusal.
+- This repository and its Actions logs are public. Never commit or print credentials, tokens, account IDs, or real job and email data.
+- Call out any change to `.github/`, `infra/`, login or job acceptance at the top of the pull request.
+
+## AWS limits
+
+- Region `eu-north-1` only.
+- The HTTP API, its stage, domain, certificate and DNS already exist. Manage only its routes, integrations and authorizers.
+- Names: Lambda, DynamoDB tables and IAM roles `jobs-*`, log groups `/aws/lambda/jobs-*`.
+- Tables cannot be deleted by the deploy.
+- Roles use inline policies and must set the `grok-infra-boundary` permissions boundary, as in `infra/app.tf`. It allows `jobs-*` table items (no secondary indexes), reading `/jobs/*` parameters, and logs.
+- The user creates the secrets with `scripts/create-secrets.sh`. Read them at runtime from SSM, never through OpenTofu.
+
+## What to build
+
+One Lambda behind the API, one DynamoDB table, two separate ways in:
+
+1. `/mcp`: MCP server (Streamable HTTP) for the ops bot. Bearer token in `/jobs/ops-token`.
+2. `/`: private website for the user. Separate login secret in `/jobs/user-secret`, secure HttpOnly session cookie, CSRF protection on changes.
+
+The ops token must not work on the website, and the MCP must have no way to accept or reject a job. Only the user does that, on the website.
+
+### Job statuses
+
+- `proposed`: posted by the ops bot, waiting for the user
+- `accepted` / `rejected`: decided by the user
+- `applied`: application sent
+- `waiting_confirmation`, `waiting_hr`, `waiting_interview`, `waiting_decision`: `waiting_on` says who or what
+- `offer`, `declined`, `closed`: finished
+
+The server enforces this: the ops bot can only move a job that the user has accepted.
+
+### MCP tools
+
+- `post_job`: title, company, URL, location, salary, summary, source. Always creates `proposed`. Deduplicates on the normalized URL.
+- `list_jobs`: filter by status, paginated
+- `get_job`: details, history and meetings
+- `update_status`: new status, `waiting_on`, note
+- `add_meeting` / `update_meeting` / `cancel_meeting`: job, start, end, timezone, link, participants
+- `list_meetings`: upcoming first
+
+Record every change with a timestamp and who made it (`ops` or `user`).
+
+### Website
+
+- Proposed jobs with accept and reject buttons
+- Accepted jobs grouped by status
+- Calendar of upcoming meetings
+- History for each job
+
+Escape all job text and allow only `http` and `https` links: it comes from scraped pages.
+
+## Working rules
+
+- Add tests with every change, including that requests without a valid token are refused.
+- Keep costs near zero: on-demand DynamoDB, no always-on services.
