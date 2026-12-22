@@ -61,7 +61,7 @@ FIELD_TYPES = ("text", "textarea", "number", "url", "select", "checkbox")
 FIELD_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
 TRUTHY_VALUES = {"1", "true", "yes", "on", "checked"}
 STATUS_LABELS = {
-    "proposed": "Proposed",
+    "proposed": "Suggested",
     "accepted": "Accepted",
     "rejected": "Rejected",
     "applied": "Applied",
@@ -164,6 +164,19 @@ def _job_application_fields(item: dict[str, Any]) -> dict[str, Any]:
     return dict(raw)
 
 
+def _empty_prefill(value: Any) -> bool:
+    return value is None or value == ""
+
+
+def _aliased_prefill(item: dict[str, Any]) -> Any:
+    if "prefill" in item and not _empty_prefill(item.get("prefill")):
+        return item.get("prefill")
+    for alias in ("default", "value"):
+        if alias in item and not _empty_prefill(item.get(alias)):
+            return item.get(alias)
+    return None
+
+
 def _parse_prefill(value: Any, field_type: str, options: list[str], key: str) -> Any:
     if value is None or value == "":
         return None
@@ -244,7 +257,7 @@ def parse_required_fields(value: Any) -> list[dict[str, Any]]:
             "type": field_type,
             "required": required,
         }
-        prefill = _parse_prefill(item.get("prefill"), field_type, options, key)
+        prefill = _parse_prefill(_aliased_prefill(item), field_type, options, key)
         if prefill is not None:
             field["prefill"] = prefill
         if placeholder:
@@ -567,7 +580,7 @@ def _existing_post_job(
     if already_applied and job.get("status") in PROMOTE_FROM_PROPOSED:
         promoted = _promote_proposed_to_applied(job, actor, waiting_on, note)
         return _post_job_result(promoted, created=False, duplicate=True, migrated=True)
-    if required_fields and job.get("status") == "proposed" and not _job_required_fields(job):
+    if required_fields and job.get("status") == "proposed":
         job = _store_required_fields(job, required_fields, actor)
     return _post_job_result(job, created=False, duplicate=True)
 
@@ -676,7 +689,7 @@ def post_job(payload: dict[str, Any], actor: str = "ops") -> dict[str, Any]:
         if job["waiting_on"]:
             history_detail["waiting_on"] = job["waiting_on"]
     history = _history_item(job_id, now, actor, "created", history_detail)
-    event_title = f"Applied: {title}" if already_applied else f"Proposed: {title}"
+    event_title = f"Applied: {title}" if already_applied else f"Suggested: {title}"
     event_extra = {"note": applied_note} if already_applied else None
     event = _event_item(at=now, event_type=status, job=job, title=event_title, extra=event_extra)
     operations = [

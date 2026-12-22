@@ -55,7 +55,7 @@ Record every change with a timestamp and who made it (`ops` or `user`).
 
 ### Website
 
-- Proposed jobs with accept and reject buttons
+- Suggested jobs (`proposed` status) with accept and reject buttons
 - Accepted jobs grouped by status
 - Calendar of upcoming meetings
 - History for each job
