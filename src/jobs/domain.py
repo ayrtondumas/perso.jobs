@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -52,6 +53,11 @@ MAX_TEXT = 4000
 MAX_SHORT = 500
 DEFAULT_LIMIT = 20
 MAX_LIMIT = 100
+MAX_REQUIRED_FIELDS = 40
+MAX_FIELD_OPTIONS = 40
+FIELD_TYPES = ("text", "textarea", "number", "url", "select", "checkbox")
+FIELD_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
+TRUTHY_VALUES = {"1", "true", "yes", "on", "checked"}
 STATUS_LABELS = {
     "proposed": "Proposed",
     "accepted": "Accepted",
@@ -78,6 +84,19 @@ class AppError(Exception):
         self.status = status
 
 
+class FieldValidationError(AppError):
+    def __init__(
+        self,
+        message: str,
+        *,
+        values: dict[str, Any] | None = None,
+        errors: dict[str, str] | None = None,
+    ) -> None:
+        super().__init__(message, 400)
+        self.values = values or {}
+        self.errors = errors or {}
+
+
 def _require_text(value: Any, field: str, *, required: bool = True, limit: int = MAX_SHORT) -> str:
     if value is None:
         if required:
@@ -91,6 +110,219 @@ def _require_text(value: Any, field: str, *, required: bool = True, limit: int =
     if len(text) > limit:
         raise AppError(f"{field} is too long")
     return text
+
+
+def _as_bool(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return value != 0
+    if value is None:
+        return False
+    if isinstance(value, str):
+        return value.strip().lower() in TRUTHY_VALUES
+    return False
+
+
+def _job_required_fields(item: dict[str, Any]) -> list[dict[str, Any]]:
+    raw = item.get("required_fields") or []
+    if not isinstance(raw, list):
+        return []
+    fields: list[dict[str, Any]] = []
+    for entry in raw:
+        if not isinstance(entry, dict):
+            continue
+        key = entry.get("key")
+        if not isinstance(key, str) or not key:
+            continue
+        field_type = entry.get("type") if entry.get("type") in FIELD_TYPES else "text"
+        required = entry.get("required")
+        field: dict[str, Any] = {
+            "key": key,
+            "label": entry.get("label") or key,
+            "type": field_type,
+            "required": True if required is None else bool(required),
+        }
+        if "prefill" in entry and entry.get("prefill") not in (None, ""):
+            field["prefill"] = entry.get("prefill")
+        if entry.get("placeholder"):
+            field["placeholder"] = entry.get("placeholder")
+        if entry.get("help_text"):
+            field["help_text"] = entry.get("help_text")
+        if field_type == "select":
+            field["options"] = [str(option) for option in (entry.get("options") or [])]
+        fields.append(field)
+    return fields
+
+
+def _job_application_fields(item: dict[str, Any]) -> dict[str, Any]:
+    raw = item.get("application_fields") or {}
+    if not isinstance(raw, dict):
+        return {}
+    return dict(raw)
+
+
+def _parse_prefill(value: Any, field_type: str, options: list[str], key: str) -> Any:
+    if value is None or value == "":
+        return None
+    if field_type == "checkbox":
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, str):
+            lowered = value.strip().lower()
+            if lowered in TRUTHY_VALUES:
+                return True
+            if lowered in {"0", "false", "no", "off", ""}:
+                return False
+        raise AppError(f"prefill for {key} must be a boolean or boolean string")
+    if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+        raise AppError(f"prefill for {key} must be a string")
+    text = str(value).strip()
+    limit = MAX_TEXT if field_type == "textarea" else MAX_SHORT
+    if len(text) > limit:
+        raise AppError(f"prefill for {key} is too long")
+    if field_type == "number" and text:
+        try:
+            float(text)
+        except ValueError as exc:
+            raise AppError(f"prefill for {key} must be a number") from exc
+    if field_type == "url" and text and not is_http_url(text):
+        raise AppError(f"prefill for {key} must be an http or https URL")
+    if field_type == "select" and text and text not in options:
+        raise AppError(f"prefill for {key} must be one of the allowed options")
+    return text
+
+
+def parse_required_fields(value: Any) -> list[dict[str, Any]]:
+    if value in (None, ""):
+        return []
+    if not isinstance(value, list):
+        raise AppError("required_fields must be a list")
+    if len(value) > MAX_REQUIRED_FIELDS:
+        raise AppError("too many required_fields")
+    seen: set[str] = set()
+    fields: list[dict[str, Any]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            raise AppError("required_fields items must be objects")
+        key = item.get("key")
+        if not isinstance(key, str) or not FIELD_KEY_RE.match(key):
+            raise AppError("required_fields key must be a lowercase identifier")
+        if key in seen:
+            raise AppError("required_fields keys must be unique")
+        seen.add(key)
+        label = _require_text(item.get("label"), "label")
+        field_type = item.get("type") or "text"
+        if not isinstance(field_type, str) or field_type not in FIELD_TYPES:
+            raise AppError("required_fields type is invalid")
+        required = item.get("required", True)
+        if not isinstance(required, bool):
+            raise AppError("required_fields required must be a boolean")
+        placeholder = _require_text(item.get("placeholder"), "placeholder", required=False)
+        help_text = _require_text(item.get("help_text"), "help_text", required=False, limit=MAX_TEXT)
+        options: list[str] = []
+        raw_options = item.get("options")
+        if field_type == "select":
+            if not isinstance(raw_options, list) or not raw_options:
+                raise AppError("select fields require options")
+            if len(raw_options) > MAX_FIELD_OPTIONS:
+                raise AppError("too many select options")
+            seen_options: set[str] = set()
+            for option in raw_options:
+                text = _require_text(option, "option")
+                if text in seen_options:
+                    raise AppError("select options must be unique")
+                seen_options.add(text)
+                options.append(text)
+        elif raw_options not in (None, []):
+            raise AppError("options are only valid for select fields")
+        field: dict[str, Any] = {
+            "key": key,
+            "label": label,
+            "type": field_type,
+            "required": required,
+        }
+        prefill = _parse_prefill(item.get("prefill"), field_type, options, key)
+        if prefill is not None:
+            field["prefill"] = prefill
+        if placeholder:
+            field["placeholder"] = placeholder
+        if help_text:
+            field["help_text"] = help_text
+        if field_type == "select":
+            field["options"] = options
+        fields.append(field)
+    return fields
+
+
+def normalize_application_fields(
+    job: dict[str, Any],
+    submitted: Any,
+    *,
+    enforce_required: bool,
+) -> dict[str, Any]:
+    if submitted in (None, ""):
+        submitted = {}
+    if not isinstance(submitted, dict):
+        raise AppError("application_fields must be an object")
+    values: dict[str, Any] = {}
+    errors: dict[str, str] = {}
+    for field in _job_required_fields(job):
+        key = field["key"]
+        label = field["label"]
+        field_type = field["type"]
+        required = bool(field.get("required", True))
+        raw = submitted.get(key)
+        if field_type == "checkbox":
+            checked = _as_bool(raw)
+            values[key] = checked
+            if enforce_required and required and not checked:
+                errors[key] = f"{label} is required"
+            continue
+        if raw is None:
+            text = ""
+        elif isinstance(raw, bool):
+            text = "true" if raw else ""
+        elif isinstance(raw, (int, float)):
+            text = str(raw)
+        elif isinstance(raw, str):
+            text = raw.strip()
+        else:
+            errors[key] = f"{label} must be a string"
+            values[key] = ""
+            continue
+        limit = MAX_TEXT if field_type == "textarea" else MAX_SHORT
+        if len(text) > limit:
+            errors[key] = f"{label} is too long"
+        if field_type == "number" and text:
+            try:
+                float(text)
+            except ValueError:
+                errors[key] = f"{label} must be a number"
+        if field_type == "url" and text and not is_http_url(text):
+            errors[key] = f"{label} must be an http or https URL"
+        if field_type == "select" and text and text not in (field.get("options") or []):
+            errors[key] = f"{label} must be one of the allowed options"
+        if enforce_required and required and not text:
+            errors[key] = f"{label} is required"
+        values[key] = text
+    if errors:
+        missing = ", ".join(errors[key] for key in errors)
+        raise FieldValidationError(
+            f"Please correct the application fields: {missing}",
+            values=values,
+            errors=errors,
+        )
+    return values
+
+
+def filled_application_field_keys(values: dict[str, Any]) -> list[str]:
+    keys = []
+    for key, value in values.items():
+        if value in ("", None, False):
+            continue
+        keys.append(key)
+    return keys
 
 
 def _job_pk(job_id: str) -> str:
@@ -111,6 +343,8 @@ def _public_job(item: dict[str, Any]) -> dict[str, Any]:
         "waiting_on": item.get("waiting_on", ""),
         "created_at": item.get("created_at", ""),
         "updated_at": item.get("updated_at", ""),
+        "required_fields": _job_required_fields(item),
+        "application_fields": _job_application_fields(item),
     }
 
 
@@ -156,6 +390,8 @@ def _index_item(job: dict[str, Any], pk: str) -> dict[str, Any]:
         "waiting_on": job.get("waiting_on", ""),
         "created_at": job["created_at"],
         "updated_at": job["updated_at"],
+        "required_fields": _job_required_fields(job),
+        "application_fields": _job_application_fields(job),
     }
 
 
@@ -296,10 +532,13 @@ def post_job(payload: dict[str, Any], actor: str = "ops") -> dict[str, Any]:
     salary = _require_text(payload.get("salary"), "salary", required=False)
     summary = _require_text(payload.get("summary"), "summary", required=False, limit=MAX_TEXT)
     source = _require_text(payload.get("source"), "source", required=False)
+    required_fields = parse_required_fields(payload.get("required_fields"))
     store = get_store()
     existing_lock = store.get_item(f"URL#{normalized}", "LOCK")
     if existing_lock:
         job = _load_job(existing_lock["job_id"])
+        if required_fields and job.get("status") == "proposed" and not _job_required_fields(job):
+            job = _store_required_fields(job, required_fields, actor)
         result = _public_job(job)
         result["duplicate"] = True
         return result
@@ -320,6 +559,8 @@ def post_job(payload: dict[str, Any], actor: str = "ops") -> dict[str, Any]:
         "source": source,
         "status": "proposed",
         "waiting_on": "",
+        "required_fields": required_fields,
+        "application_fields": {},
         "created_at": now,
         "updated_at": now,
     }
@@ -339,6 +580,8 @@ def post_job(payload: dict[str, Any], actor: str = "ops") -> dict[str, Any]:
         if not lock:
             raise AppError("could not create job", 409)
         existing = _load_job(lock["job_id"])
+        if required_fields and existing.get("status") == "proposed" and not _job_required_fields(existing):
+            existing = _store_required_fields(existing, required_fields, actor)
         result = _public_job(existing)
         result["duplicate"] = True
         return result
@@ -381,19 +624,62 @@ def get_job(job_id: Any) -> dict[str, Any]:
     return result
 
 
-def _apply_status(job: dict[str, Any], status: str, waiting_on: str, note: str, actor: str, action: str) -> dict[str, Any]:
+def _store_required_fields(job: dict[str, Any], required_fields: list[dict[str, Any]], actor: str) -> dict[str, Any]:
+    now = clock.isoformat()
+    job = dict(job)
+    job["required_fields"] = required_fields
+    job["updated_at"] = now
+    history = _history_item(
+        job["id"],
+        now,
+        actor,
+        "required_fields_updated",
+        {"keys": [field["key"] for field in required_fields]},
+    )
+    operations = [
+        {"put": job},
+        {"put": history},
+        *_replace_indexes(job, job["status"]),
+    ]
+    get_store().transact_write(operations)
+    return job
+
+
+def set_required_fields(payload: dict[str, Any], actor: str = "ops") -> dict[str, Any]:
+    if actor != "ops":
+        raise AppError("only ops can set required fields", 403)
+    job = _load_job(payload.get("job_id"))
+    if job.get("status") != "proposed":
+        raise AppError("required fields can only be set on proposed jobs", 409)
+    required_fields = parse_required_fields(payload.get("required_fields"))
+    stored = _store_required_fields(job, required_fields, actor)
+    return _public_job(stored)
+
+
+def _apply_status(
+    job: dict[str, Any],
+    status: str,
+    waiting_on: str,
+    note: str,
+    actor: str,
+    action: str,
+    history_extra: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     previous = job["status"]
     now = clock.isoformat()
     job = dict(job)
     job["status"] = status
     job["waiting_on"] = waiting_on if status in WAITING_STATUSES else ""
     job["updated_at"] = now
+    detail = {"from": previous, "to": status, "waiting_on": job["waiting_on"], "note": note}
+    if history_extra:
+        detail.update(history_extra)
     history = _history_item(
         job["id"],
         now,
         actor,
         action,
-        {"from": previous, "to": status, "waiting_on": job["waiting_on"], "note": note},
+        detail,
     )
     event_type = status if action != "status_updated" else status
     event = _event_item(
@@ -430,7 +716,12 @@ def update_status(payload: dict[str, Any], actor: str = "ops") -> dict[str, Any]
     return _apply_status(job, status, waiting_on, note, actor, "status_updated")
 
 
-def decide_job(job_id: str, decision: str, actor: str = "user") -> dict[str, Any]:
+def decide_job(
+    job_id: str,
+    decision: str,
+    actor: str = "user",
+    application_fields: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     if actor != "user":
         raise AppError("only the user can accept or reject a job", 403)
     if decision not in {"accepted", "rejected"}:
@@ -439,7 +730,44 @@ def decide_job(job_id: str, decision: str, actor: str = "user") -> dict[str, Any
     if job["status"] != "proposed":
         raise AppError("only proposed jobs can be accepted or rejected", 409)
     action = "accepted" if decision == "accepted" else "rejected"
-    return _apply_status(job, decision, "", "", actor, action)
+    history_extra = None
+    if decision == "accepted":
+        values = normalize_application_fields(job, application_fields or {}, enforce_required=True)
+        job = dict(job)
+        job["application_fields"] = values
+        history_extra = {"application_field_keys": filled_application_field_keys(values)}
+    return _apply_status(job, decision, "", "", actor, action, history_extra=history_extra)
+
+
+def update_application_fields(
+    job_id: str,
+    application_fields: dict[str, Any] | None,
+    actor: str = "user",
+) -> dict[str, Any]:
+    if actor != "user":
+        raise AppError("only the user can update application fields", 403)
+    job = _load_job(job_id)
+    if job.get("status") != "accepted":
+        raise AppError("application fields can only be edited while the job is accepted", 409)
+    values = normalize_application_fields(job, application_fields or {}, enforce_required=True)
+    now = clock.isoformat()
+    job = dict(job)
+    job["application_fields"] = values
+    job["updated_at"] = now
+    history = _history_item(
+        job["id"],
+        now,
+        actor,
+        "application_fields_updated",
+        {"application_field_keys": filled_application_field_keys(values)},
+    )
+    operations = [
+        {"put": job},
+        {"put": history},
+        *_replace_indexes(job, job["status"]),
+    ]
+    get_store().transact_write(operations)
+    return _public_job(job)
 
 
 def add_meeting(payload: dict[str, Any], actor: str = "ops") -> dict[str, Any]:

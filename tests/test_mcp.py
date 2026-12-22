@@ -37,6 +37,7 @@ def test_mcp_initialize_and_lists_tools(make_event):
     assert init["result"]["serverInfo"]["name"] == "jobs"
     assert names == {
         "post_job",
+        "set_required_fields",
         "list_jobs",
         "get_job",
         "update_status",

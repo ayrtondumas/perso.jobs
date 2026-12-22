@@ -18,10 +18,12 @@ from jobs.domain import (
     BOARD_COLUMNS,
     WAITING_STATUSES,
     AppError,
+    FieldValidationError,
     calendar_view,
     decide_job,
     get_job,
     jobs_by_status,
+    update_application_fields,
 )
 from jobs.http import cookies_of, form_of, html_response, query_of, redirect
 from jobs.secrets import user_secret
@@ -88,6 +90,7 @@ main { padding:16px; max-width:100%; }
 .actions { display:flex; gap:8px; margin-top:10px; }
 .actions form { flex:1 1 0; margin:0; }
 .actions button { width:100%; }
+.actions.application-actions { flex-direction:column; }
 button, .button { appearance:none; border:0; border-radius:8px; padding:10px 14px; min-height:var(--tap); background:var(--accent); color:white; cursor:pointer; font:inherit; font-size:16px; text-decoration:none; display:inline-flex; align-items:center; justify-content:center; }
 button.danger { background:var(--danger); }
 button.secondary, .button.secondary { background:#5c564c; }
@@ -140,6 +143,27 @@ table.month td.today { outline:2px solid var(--accent); outline-offset:-2px; }
 .legend { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
 .job-detail { margin-bottom:16px; }
 .meetings { display:flex; flex-direction:column; gap:10px; }
+.application-fields { margin-top:12px; display:flex; flex-direction:column; gap:10px; }
+.application-fields details { border:1px solid var(--line); border-radius:10px; padding:8px 10px; background:#f7f3ea; }
+.application-fields summary { cursor:pointer; font-weight:bold; min-height:var(--tap); display:flex; align-items:center; }
+.field { display:flex; flex-direction:column; gap:4px; }
+.field label { font-size:0.95rem; }
+.field .help { color:var(--muted); font-size:0.85rem; }
+.field input[type=text], .field input[type=number], .field input[type=url], .field textarea, .field select {
+  width:100%; max-width:100%; padding:10px 12px; font:inherit; font-size:16px; min-height:var(--tap);
+  border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--ink);
+}
+.field textarea { min-height:112px; resize:vertical; }
+.field.checkbox { flex-direction:row; align-items:center; gap:10px; min-height:var(--tap); }
+.field.checkbox input { width:22px; height:22px; min-width:22px; min-height:22px; }
+.field.checkbox label { min-height:var(--tap); display:inline-flex; align-items:center; }
+.field .field-error { color:var(--danger); font-size:0.88rem; }
+.accept-form { display:flex; flex-direction:column; gap:10px; margin-top:10px; }
+.accept-form button, .reject-form button, .fields-form button { width:100%; }
+.reject-form { margin-top:8px; }
+.saved-fields { margin-top:12px; display:flex; flex-direction:column; gap:8px; }
+.saved-fields article { background:#f7f3ea; border:1px solid var(--line); border-radius:8px; padding:10px; }
+.fields-form { margin-top:12px; display:flex; flex-direction:column; gap:10px; }
 @media (max-width: 800px) {
   header { padding:10px 12px; }
   header h1 { width:100%; }
@@ -150,6 +174,7 @@ table.month td.today { outline:2px solid var(--accent); outline-offset:-2px; }
   .board { flex-direction:column; overflow-x:visible; }
   .column { flex:1 1 auto; width:100%; min-height:0; }
   .actions { flex-direction:column; }
+  .application-fields, .saved-fields, .accept-form, .fields-form { max-width:100%; }
   .login { margin:24px auto; max-width:none; padding:20px 16px; }
   .cal-nav .button { min-width:96px; }
   table.month th, table.month td { padding:4px 2px; }
@@ -200,7 +225,7 @@ def handle_web(event: dict[str, Any], method: str, path: str) -> dict[str, Any]:
             return html_response(exc.status, _page("Job", f"<p class='error'>{html.escape(exc.message)}</p>", session))
         return html_response(200, _job_page(session, job))
     if path.startswith("/jobs/") and method == "POST":
-        return _job_decision(event, session, path)
+        return _job_post(event, session, path)
     return html_response(404, _page("Not found", "<p>Not found.</p>", session))
 
 
@@ -246,19 +271,89 @@ def _login_submit(event: dict[str, Any]) -> dict[str, Any]:
     return redirect("/", cookies=[session_cookie, clear_cookie_header(LOGIN_CSRF_COOKIE)])
 
 
-def _job_decision(event: dict[str, Any], session: dict[str, Any], path: str) -> dict[str, Any]:
+def _job_post(event: dict[str, Any], session: dict[str, Any], path: str) -> dict[str, Any]:
     parts = path.strip("/").split("/")
-    if len(parts) != 3 or parts[0] != "jobs" or parts[2] not in {"accept", "reject"}:
+    if len(parts) != 3 or parts[0] != "jobs" or parts[2] not in {"accept", "reject", "fields"}:
         return html_response(404, _page("Not found", "<p>Not found.</p>", session))
     form = form_of(event)
     if not _csrf_ok(session, form.get("csrf")):
         return html_response(403, _page("Forbidden", "<p>Invalid CSRF token.</p>", session))
-    decision = "accepted" if parts[2] == "accept" else "rejected"
+    job_id = parts[1]
+    action = parts[2]
+    submitted = _application_fields_from_form(form)
+    return_to = _safe_return_path(form.get("next"), job_id)
+    if action == "fields":
+        try:
+            update_application_fields(job_id, submitted, actor="user")
+        except FieldValidationError as exc:
+            return _render_job_form_error(session, job_id, return_to, exc, submitted, editing=True)
+        except AppError as exc:
+            return html_response(exc.status, _page("Job", f"<p class='error'>{html.escape(exc.message)}</p>", session))
+        return redirect(f"/jobs/{quote(job_id)}")
+    decision = "accepted" if action == "accept" else "rejected"
     try:
-        decide_job(parts[1], decision, actor="user")
+        decide_job(job_id, decision, actor="user", application_fields=submitted if decision == "accepted" else None)
+    except FieldValidationError as exc:
+        return _render_job_form_error(session, job_id, return_to, exc, submitted, editing=False)
     except AppError as exc:
         return html_response(exc.status, _page("Job", f"<p class='error'>{html.escape(exc.message)}</p>", session))
     return redirect("/")
+
+
+def _application_fields_from_form(form: dict[str, str]) -> dict[str, str]:
+    values: dict[str, str] = {}
+    for key, value in form.items():
+        if key.startswith("field_"):
+            values[key[6:]] = value
+    return values
+
+
+def _safe_return_path(value: str | None, job_id: str) -> str:
+    if value == "/":
+        return "/"
+    detail = f"/jobs/{job_id}"
+    if value == detail:
+        return detail
+    return detail
+
+
+def _render_job_form_error(
+    session: dict[str, Any],
+    job_id: str,
+    return_to: str,
+    exc: FieldValidationError,
+    submitted: dict[str, Any],
+    *,
+    editing: bool,
+) -> dict[str, Any]:
+    draft = dict(exc.values)
+    draft.update({key: submitted[key] for key in submitted})
+    try:
+        if return_to == "/" and not editing:
+            return html_response(
+                400,
+                _board_page(
+                    session,
+                    error_job_id=job_id,
+                    error_message=exc.message,
+                    draft_fields=draft,
+                    field_errors=exc.errors,
+                ),
+            )
+        job = get_job(job_id)
+    except AppError as load_exc:
+        return html_response(load_exc.status, _page("Job", f"<p class='error'>{html.escape(load_exc.message)}</p>", session))
+    return html_response(
+        400,
+        _job_page(
+            session,
+            job,
+            error_message=exc.message,
+            draft_fields=draft,
+            field_errors=exc.errors,
+            editing=editing or job.get("status") == "proposed",
+        ),
+    )
 
 
 def _status_jumps(grouped: dict[str, list[dict[str, Any]]]) -> str:
@@ -274,12 +369,28 @@ def _status_jumps(grouped: dict[str, list[dict[str, Any]]]) -> str:
     return f"<nav class='status-jumps' aria-label='Jump to status'>{''.join(links)}</nav>"
 
 
-def _board_page(session: dict[str, Any]) -> str:
+def _board_page(
+    session: dict[str, Any],
+    error_job_id: str | None = None,
+    error_message: str = "",
+    draft_fields: dict[str, Any] | None = None,
+    field_errors: dict[str, str] | None = None,
+) -> str:
     grouped = jobs_by_status()
     columns = []
     for status in BOARD_COLUMNS:
         jobs = grouped.get(status, [])
-        cards = "".join(_job_card(job, session, show_actions=(status == "proposed")) for job in jobs) or "<p class='muted'>None</p>"
+        cards = "".join(
+            _job_card(
+                job,
+                session,
+                show_actions=(status == "proposed"),
+                error_message=error_message if job.get("id") == error_job_id else "",
+                draft_fields=draft_fields if job.get("id") == error_job_id else None,
+                field_errors=field_errors if job.get("id") == error_job_id else None,
+            )
+            for job in jobs
+        ) or "<p class='muted'>None</p>"
         columns.append(
             f"<section class='column' id='status-{html.escape(status)}' data-status='{html.escape(status)}'>"
             f"<h2>{html.escape(STATUS_LABELS[status])} <span class='count'>{len(jobs)}</span></h2>"
@@ -299,7 +410,14 @@ def _board_page(session: dict[str, Any]) -> str:
     return _page("Board", body, session)
 
 
-def _job_card(job: dict[str, Any], session: dict[str, Any], show_actions: bool) -> str:
+def _job_card(
+    job: dict[str, Any],
+    session: dict[str, Any],
+    show_actions: bool,
+    error_message: str = "",
+    draft_fields: dict[str, Any] | None = None,
+    field_errors: dict[str, str] | None = None,
+) -> str:
     bits = [f"<h3>{html.escape(job['title'])}</h3>", f"<div>{html.escape(job['company'])}</div>"]
     meta = " · ".join(html.escape(part) for part in (job.get("location"), job.get("salary")) if part)
     if meta:
@@ -309,15 +427,16 @@ def _job_card(job: dict[str, Any], session: dict[str, Any], show_actions: bool) 
     bits.append(_safe_link(job.get("url"), "Job posting"))
     bits.append(f"<div><a class='card-link' href='/jobs/{quote(job['id'])}'>History and meetings</a></div>")
     if show_actions:
-        csrf = html.escape(session["csrf"], quote=True)
-        job_id = html.escape(job["id"], quote=True)
         bits.append(
-            "<div class='actions'>"
-            f"<form class='inline' method='post' action='/jobs/{job_id}/accept'>"
-            f"<input type='hidden' name='csrf' value='{csrf}'><button type='submit'>Accept</button></form>"
-            f"<form class='inline' method='post' action='/jobs/{job_id}/reject'>"
-            f"<input type='hidden' name='csrf' value='{csrf}'><button class='danger' type='submit'>Reject</button></form>"
-            "</div>"
+            _decision_forms(
+                job,
+                session,
+                return_to="/",
+                compact=True,
+                error_message=error_message,
+                draft_fields=draft_fields,
+                field_errors=field_errors,
+            )
         )
     return f"<article class='card' data-job-id='{html.escape(job['id'], quote=True)}'>{''.join(bits)}</article>"
 
@@ -414,7 +533,14 @@ def _agenda_item(event: dict[str, Any]) -> str:
     return f"<article>{''.join(parts)}</article>"
 
 
-def _job_page(session: dict[str, Any], job: dict[str, Any]) -> str:
+def _job_page(
+    session: dict[str, Any],
+    job: dict[str, Any],
+    error_message: str = "",
+    draft_fields: dict[str, Any] | None = None,
+    field_errors: dict[str, str] | None = None,
+    editing: bool = False,
+) -> str:
     waiting = ""
     if job.get("status") in WAITING_STATUSES and job.get("waiting_on"):
         waiting = f"<div class='badge'>Waiting on {html.escape(job['waiting_on'])}</div>"
@@ -447,16 +573,27 @@ def _job_page(session: dict[str, Any], job: dict[str, Any]) -> str:
         )
     actions = ""
     if job.get("status") == "proposed":
-        csrf = html.escape(session["csrf"], quote=True)
-        job_id = html.escape(job["id"], quote=True)
-        actions = (
-            "<div class='actions'>"
-            f"<form class='inline' method='post' action='/jobs/{job_id}/accept'>"
-            f"<input type='hidden' name='csrf' value='{csrf}'><button type='submit'>Accept</button></form>"
-            f"<form class='inline' method='post' action='/jobs/{job_id}/reject'>"
-            f"<input type='hidden' name='csrf' value='{csrf}'><button class='danger' type='submit'>Reject</button></form>"
-            "</div>"
+        actions = _decision_forms(
+            job,
+            session,
+            return_to=f"/jobs/{job['id']}",
+            compact=False,
+            error_message=error_message,
+            draft_fields=draft_fields,
+            field_errors=field_errors,
         )
+    saved_fields = ""
+    if job.get("status") != "proposed" and (job.get("required_fields") or job.get("application_fields")):
+        saved_fields = _saved_application_fields(job)
+        if job.get("status") == "accepted" and job.get("required_fields"):
+            saved_fields += _edit_application_fields_form(
+                job,
+                session,
+                error_message=error_message,
+                draft_fields=draft_fields,
+                field_errors=field_errors,
+                open_form=editing or bool(error_message),
+            )
     body = f"""
     <p><a class="back-link" href="/">Back to board</a></p>
     <article class="card job-detail">
@@ -467,6 +604,7 @@ def _job_page(session: dict[str, Any], job: dict[str, Any]) -> str:
       <p class="meta">{html.escape(' · '.join(part for part in (job.get('location'), job.get('salary')) if part))}</p>
       <p class="wrap">{html.escape(job.get('summary') or '')}</p>
       {_safe_link(job.get('url'), 'Job posting')}
+      {saved_fields}
       {actions}
     </article>
     <h2>Meetings</h2>
@@ -475,6 +613,200 @@ def _job_page(session: dict[str, Any], job: dict[str, Any]) -> str:
     <ul class="history">{''.join(history) or "<li class='muted'>No history.</li>"}</ul>
     """
     return _page(job["title"], body, session)
+
+
+def _decision_forms(
+    job: dict[str, Any],
+    session: dict[str, Any],
+    *,
+    return_to: str,
+    compact: bool,
+    error_message: str = "",
+    draft_fields: dict[str, Any] | None = None,
+    field_errors: dict[str, str] | None = None,
+) -> str:
+    csrf = html.escape(session["csrf"], quote=True)
+    job_id = html.escape(job["id"], quote=True)
+    next_value = html.escape(return_to, quote=True)
+    fields = job.get("required_fields") or []
+    error_html = f"<p class='error'>{html.escape(error_message)}</p>" if error_message else ""
+    if fields:
+        form_fields = _render_application_fields(
+            fields,
+            values=_field_values(fields, job.get("application_fields") or {}, draft_fields),
+            field_errors=field_errors or {},
+            compact=compact,
+            open_details=True,
+        )
+        accept = (
+            f"<form class='accept-form' method='post' action='/jobs/{job_id}/accept'>"
+            f"<input type='hidden' name='csrf' value='{csrf}'>"
+            f"<input type='hidden' name='next' value='{next_value}'>"
+            f"{error_html}{form_fields}"
+            "<button type='submit'>Accept</button></form>"
+        )
+    else:
+        accept = (
+            f"<form class='inline' method='post' action='/jobs/{job_id}/accept'>"
+            f"<input type='hidden' name='csrf' value='{csrf}'>"
+            f"<input type='hidden' name='next' value='{next_value}'>"
+            "<button type='submit'>Accept</button></form>"
+        )
+    reject = (
+        f"<form class='reject-form inline' method='post' action='/jobs/{job_id}/reject'>"
+        f"<input type='hidden' name='csrf' value='{csrf}'>"
+        "<button class='danger' type='submit'>Reject</button></form>"
+    )
+    if fields:
+        return f"<div class='actions application-actions'>{accept}{reject}</div>"
+    return f"<div class='actions'>{accept}{reject}</div>"
+
+
+def _field_values(
+    fields: list[dict[str, Any]],
+    saved: dict[str, Any],
+    draft: dict[str, Any] | None,
+) -> dict[str, Any]:
+    values: dict[str, Any] = {}
+    for field in fields:
+        key = field["key"]
+        if draft is not None and key in draft:
+            values[key] = draft[key]
+        elif key in saved:
+            values[key] = saved[key]
+        elif "prefill" in field:
+            values[key] = field["prefill"]
+        elif field.get("type") == "checkbox":
+            values[key] = False
+        else:
+            values[key] = ""
+    return values
+
+
+def _render_application_fields(
+    fields: list[dict[str, Any]],
+    *,
+    values: dict[str, Any],
+    field_errors: dict[str, str],
+    compact: bool,
+    open_details: bool,
+) -> str:
+    rendered = "".join(_render_application_field(field, values.get(field["key"]), field_errors.get(field["key"], "")) for field in fields)
+    if compact:
+        open_attr = " open" if open_details else ""
+        return (
+            f"<div class='application-fields'><details{open_attr}>"
+            f"<summary>Application fields ({len(fields)})</summary>{rendered}</details></div>"
+        )
+    return f"<div class='application-fields'>{rendered}</div>"
+
+
+def _render_application_field(field: dict[str, Any], value: Any, error: str) -> str:
+    key = html.escape(str(field.get("key") or ""), quote=True)
+    label = html.escape(str(field.get("label") or field.get("key") or ""))
+    field_type = field.get("type") or "text"
+    required = bool(field.get("required", True))
+    required_mark = " *" if required else ""
+    help_text = field.get("help_text") or ""
+    placeholder = html.escape(str(field.get("placeholder") or ""), quote=True)
+    help_html = f"<div class='help'>{html.escape(str(help_text))}</div>" if help_text else ""
+    error_html = f"<div class='field-error'>{html.escape(error)}</div>" if error else ""
+    name = f"field_{key}"
+    if field_type == "checkbox":
+        checked_attr = " checked" if _checkbox_checked(value) else ""
+        return (
+            f"<div class='field checkbox'><input type='checkbox' id='{name}' name='{name}' value='true'{checked_attr}>"
+            f"<label for='{name}'>{label}{required_mark}</label></div>{help_html}{error_html}"
+        )
+    current = "" if value in (None, False) else str(value)
+    escaped_value = html.escape(current, quote=True)
+    if field_type == "textarea":
+        control = (
+            f"<textarea id='{name}' name='{name}' placeholder='{placeholder}'>"
+            f"{html.escape(current)}</textarea>"
+        )
+    elif field_type == "select":
+        options = ["<option value=''>Select…</option>"]
+        for option in field.get("options") or []:
+            selected = " selected" if str(option) == current else ""
+            options.append(
+                f"<option value='{html.escape(str(option), quote=True)}'{selected}>{html.escape(str(option))}</option>"
+            )
+        control = f"<select id='{name}' name='{name}'>{''.join(options)}</select>"
+    else:
+        input_type = field_type if field_type in {"number", "url"} else "text"
+        control = (
+            f"<input type='{input_type}' id='{name}' name='{name}' value='{escaped_value}' "
+            f"placeholder='{placeholder}'>"
+        )
+    return (
+        f"<div class='field'><label for='{name}'>{label}{required_mark}</label>"
+        f"{control}{help_html}{error_html}</div>"
+    )
+
+
+def _checkbox_checked(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return False
+    return str(value).strip().lower() in {"1", "true", "yes", "on", "checked"}
+
+
+def _saved_application_fields(job: dict[str, Any]) -> str:
+    fields = job.get("required_fields") or []
+    answers = job.get("application_fields") or {}
+    if not fields and not answers:
+        return ""
+    blocks = []
+    labels = {field["key"]: field for field in fields}
+    keys = [field["key"] for field in fields] or list(answers)
+    for key in keys:
+        field = labels.get(key) or {"key": key, "label": key, "type": "text"}
+        value = answers.get(key, "")
+        label = html.escape(str(field.get("label") or key))
+        if field.get("type") == "checkbox":
+            display = "Yes" if _checkbox_checked(value) else "No"
+            body = html.escape(display)
+        elif field.get("type") == "url" and isinstance(value, str) and is_http_url(value):
+            body = (
+                f"<a class='card-link' href='{html.escape(value, quote=True)}' rel='noopener noreferrer'>"
+                f"{html.escape(value)}</a>"
+            )
+        else:
+            body = html.escape("" if value in (None,) else str(value))
+        blocks.append(f"<article><div class='meta'>{label}</div><div class='wrap'>{body or '—'}</div></article>")
+    return f"<section class='saved-fields'><h3>Application answers</h3>{''.join(blocks)}</section>"
+
+
+def _edit_application_fields_form(
+    job: dict[str, Any],
+    session: dict[str, Any],
+    *,
+    error_message: str = "",
+    draft_fields: dict[str, Any] | None = None,
+    field_errors: dict[str, str] | None = None,
+    open_form: bool = False,
+) -> str:
+    csrf = html.escape(session["csrf"], quote=True)
+    job_id = html.escape(job["id"], quote=True)
+    fields = job.get("required_fields") or []
+    error_html = f"<p class='error'>{html.escape(error_message)}</p>" if error_message else ""
+    form_fields = _render_application_fields(
+        fields,
+        values=_field_values(fields, job.get("application_fields") or {}, draft_fields),
+        field_errors=field_errors or {},
+        compact=False,
+        open_details=True,
+    )
+    open_attr = " open" if open_form else ""
+    return (
+        f"<details class='application-fields'{open_attr}><summary>Edit application answers</summary>"
+        f"<form class='fields-form' method='post' action='/jobs/{job_id}/fields'>"
+        f"<input type='hidden' name='csrf' value='{csrf}'>"
+        f"<input type='hidden' name='next' value='/jobs/{job_id}'>"
+        f"{error_html}{form_fields}<button type='submit'>Save answers</button></form></details>"
+    )
 
 
 def _display_time(value: str | None) -> str:
