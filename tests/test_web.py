@@ -188,7 +188,7 @@ def test_homepage_renders_kanban_board(make_event):
     assert f"/jobs/{waiting['id']}" in body
     assert f"/jobs/{proposed['id']}" not in body
     assert "href=\"/suggested\"" in body or "href='/suggested'" in body
-    assert "Suggested <span class=\"nav-count is-waiting\">1</span>" in body
+    assert "Suggested</span><span class=\"nav-count is-waiting\">1</span>" in body
     assert "Open the Suggested inbox" in body
     assert "Proposed" not in body
     assert "<details class=\"rejected\"" in body
@@ -238,7 +238,7 @@ def test_suggested_page_renders_review_cards_and_empty_state(make_event):
     listed = handler(make_event("GET", "/suggested", cookies=[f"{COOKIE_NAME}={session}"]), None)
     assert empty["statusCode"] == 200
     assert "No suggested jobs" in empty["body"]
-    assert "Suggested <span class=\"nav-count is-empty\">0</span>" in empty["body"]
+    assert "Suggested</span><span class=\"nav-count is-empty\">0</span>" in empty["body"]
     assert "Proposed" not in empty["body"]
     assert page["statusCode"] == 200
     assert "Suggested jobs" in body
@@ -260,7 +260,7 @@ def test_suggested_page_renders_review_cards_and_empty_state(make_event):
     assert "name='next' value='/suggested'" in body
     assert f"/jobs/{job['id']}/accept" in body
     assert f"/jobs/{job['id']}/reject" in body
-    assert "Suggested <span class=\"nav-count is-waiting\">1</span>" in body
+    assert "Suggested</span><span class=\"nav-count is-waiting\">1</span>" in body
     assert "Proposed" not in body
     assert "cdn" not in body.lower()
 
@@ -490,6 +490,12 @@ def test_pages_include_mobile_viewport_and_responsive_layout(make_event):
     assert "overflow-x: hidden" in stylesheet
     assert "header nav a, header nav button" in stylesheet
     assert "font-size: 16px" in stylesheet
+    assert "gap: 0.45rem" in stylesheet
+    assert "display: inline-flex" in stylesheet
+    assert ".nav-tabs .button.is-selected .nav-count" in stylesheet
+    assert "background: rgba(255, 255, 255, 0.22)" in stylesheet
+    assert "background: var(--indigo-soft)" in stylesheet
+    assert "flex-wrap: nowrap" in stylesheet
     assert 'type="password"' in login_body
     assert "class=\"input\"" in login_body or "class='input'" in login_body
     assert "class='status-jumps'" in board["body"]

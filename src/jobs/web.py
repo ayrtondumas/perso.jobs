@@ -988,13 +988,13 @@ def _page(title: str, body: str, session: dict[str, Any] | None, active: str = "
         nav = f"""
         <nav class="site-nav">
           <div class="nav-tabs buttons has-addons">
-            <a class="{board_class}" href="/">{icon("layout-dashboard")} Board</a>
-            <a class="{proposed_class}" href="/suggested">{icon("inbox")} Suggested <span class="{count_class}">{proposed_count}</span></a>
-            <a class="{calendar_class}" href="/calendar">{icon("calendar")} Calendar</a>
+            <a class="{board_class}" href="/">{icon("layout-dashboard")}<span>Board</span></a>
+            <a class="{proposed_class}" href="/suggested">{icon("inbox")}<span>Suggested</span><span class="{count_class}">{proposed_count}</span></a>
+            <a class="{calendar_class}" href="/calendar">{icon("calendar")}<span>Calendar</span></a>
           </div>
           <form method="post" action="/logout">
             <input type="hidden" name="csrf" value="{csrf}">
-            <button class="button is-light" type="submit">{icon("log-out")} Sign out</button>
+            <button class="button is-light" type="submit">{icon("log-out")}<span>Sign out</span></button>
           </form>
         </nav>
         """
