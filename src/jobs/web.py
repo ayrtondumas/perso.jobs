@@ -16,7 +16,6 @@ from jobs.crypto import (
 )
 from jobs.domain import (
     BOARD_COLUMNS,
-    WAITING_STATUSES,
     AppError,
     FieldValidationError,
     calendar_view,
@@ -333,7 +332,7 @@ def _job_card(
         meta_bits.append(f"<span>{icon('banknote')} {html.escape(job['salary'])}</span>")
     if meta_bits:
         bits.append(f"<div class='meta'>{''.join(meta_bits)}</div>")
-    if job.get("status") in WAITING_STATUSES and job.get("waiting_on"):
+    if job.get("waiting_on"):
         bits.append(
             f"<div><span class='pui-chip pui-soft pui-warn'>{icon('clock')} Waiting on {html.escape(job['waiting_on'])}</span></div>"
         )
@@ -475,9 +474,15 @@ def _job_page(
     editing: bool = False,
 ) -> str:
     waiting = ""
-    if job.get("status") in WAITING_STATUSES and job.get("waiting_on"):
+    if job.get("waiting_on"):
         waiting = (
             f"<div><span class='pui-chip pui-soft pui-warn'>{icon('clock')} Waiting on {html.escape(job['waiting_on'])}</span></div>"
+        )
+    applied_at = _applied_at(job)
+    applied_line = ""
+    if applied_at:
+        applied_line = (
+            f"<p class='meta'><span>{icon('clock')} Applied {html.escape(_display_time(applied_at))}</span></p>"
         )
     meetings = []
     for meeting in job.get("meetings") or []:
@@ -552,6 +557,7 @@ def _job_page(
           <p class="company">{icon("building")} {html.escape(job['company'])}</p>
           <p><span class="pui-chip pui-soft {tone}">{html.escape(STATUS_LABELS.get(status, status))}</span></p>
           {waiting}
+          {applied_line}
           <p class="meta">{''.join(meta_bits)}</p>
           <p class="wrap">{html.escape(job.get('summary') or '')}</p>
           {_safe_link(job.get('url'), 'Job posting')}
@@ -777,6 +783,18 @@ def _edit_application_fields_form(
         f"{error_html}{form_fields}"
         f"<button class='pui-btn pui-solid pui-theme' type='submit'>Save answers</button></form></details>"
     )
+
+
+def _applied_at(job: dict[str, Any]) -> str:
+    for entry in job.get("history") or []:
+        detail = entry.get("detail") or {}
+        if entry.get("action") == "created" and detail.get("status") == "applied":
+            return entry.get("at") or ""
+        if detail.get("to") == "applied":
+            return entry.get("at") or ""
+    if job.get("status") == "applied":
+        return job.get("updated_at") or job.get("created_at") or ""
+    return ""
 
 
 def _display_time(value: str | None) -> str:

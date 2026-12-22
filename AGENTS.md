@@ -40,11 +40,11 @@ The ops token must not work on the website, and the MCP must have no way to acce
 - `waiting_confirmation`, `waiting_hr`, `waiting_interview`, `waiting_decision`: `waiting_on` says who or what
 - `offer`, `declined`, `closed`: finished
 
-The server enforces this: the ops bot can only move a job that the user has accepted.
+The server enforces this: the ops bot can only move a job that the user has accepted, except `post_job` with `already_applied: true`, which logs an already-submitted application directly as `applied`.
 
 ### MCP tools
 
-- `post_job`: title, company, URL, location, salary, summary, source. Always creates `proposed`. Deduplicates on the normalized URL.
+- `post_job`: title, company, URL, location, salary, summary, source. Always creates `proposed` unless `already_applied` is `true`, which logs status `applied` (and may promote an existing `proposed` job with the same URL). Deduplicates on the normalized URL.
 - `list_jobs`: filter by status, paginated
 - `get_job`: details, history and meetings
 - `update_status`: new status, `waiting_on`, note

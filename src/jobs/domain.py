@@ -31,6 +31,8 @@ WAITING_STATUSES = {
 }
 OPS_SETTABLE_STATUSES = set(STATUSES) - {"proposed", "accepted", "rejected"}
 OPS_MOVABLE_FROM = set(STATUSES) - {"proposed", "rejected"}
+ALREADY_APPLIED_NOTE = "Logged an already-submitted application"
+PROMOTE_FROM_PROPOSED = {"proposed"}
 BOARD_COLUMNS = (
     "proposed",
     "accepted",
@@ -520,6 +522,101 @@ def _replace_indexes(job: dict[str, Any], previous_status: str | None) -> list[d
     return operations
 
 
+def _parse_already_applied(value: Any) -> bool:
+    if value is None:
+        return False
+    if not isinstance(value, bool):
+        raise AppError("already_applied must be a boolean")
+    return value
+
+
+def _optional_string(payload: dict[str, Any], field: str, *, limit: int = MAX_SHORT) -> str | None:
+    if field not in payload or payload.get(field) is None:
+        return None
+    return _require_text(payload.get(field), field, required=False, limit=limit)
+
+
+def _already_applied_note(note: str | None) -> str:
+    return note if note else ALREADY_APPLIED_NOTE
+
+
+def _post_job_result(
+    job: dict[str, Any],
+    *,
+    created: bool,
+    duplicate: bool,
+    migrated: bool = False,
+) -> dict[str, Any]:
+    result = _public_job(job)
+    result["created"] = created
+    result["duplicate"] = duplicate
+    result["migrated"] = migrated
+    result["updated"] = migrated
+    return result
+
+
+def _existing_post_job(
+    job: dict[str, Any],
+    *,
+    actor: str,
+    required_fields: list[dict[str, Any]],
+    already_applied: bool,
+    waiting_on: str | None,
+    note: str | None,
+) -> dict[str, Any]:
+    if already_applied and job.get("status") in PROMOTE_FROM_PROPOSED:
+        promoted = _promote_proposed_to_applied(job, actor, waiting_on, note)
+        return _post_job_result(promoted, created=False, duplicate=True, migrated=True)
+    if required_fields and job.get("status") == "proposed" and not _job_required_fields(job):
+        job = _store_required_fields(job, required_fields, actor)
+    return _post_job_result(job, created=False, duplicate=True)
+
+
+def _promote_proposed_to_applied(
+    job: dict[str, Any],
+    actor: str,
+    waiting_on: str | None,
+    note: str | None,
+) -> dict[str, Any]:
+    previous = job["status"]
+    now = clock.isoformat()
+    applied_note = _already_applied_note(note)
+    job = dict(job)
+    job["status"] = "applied"
+    if waiting_on is not None:
+        job["waiting_on"] = waiting_on
+    job["updated_at"] = now
+    history = _history_item(
+        job["id"],
+        now,
+        actor,
+        "status_updated",
+        {
+            "from": previous,
+            "to": "applied",
+            "waiting_on": job.get("waiting_on", ""),
+            "note": applied_note,
+            "already_applied": True,
+        },
+    )
+    event = _event_item(
+        at=now,
+        event_type="applied",
+        job=job,
+        title=f"Applied: {job['title']}",
+        extra={"note": applied_note, "from": previous},
+    )
+    get_store().transact_write(
+        [
+            {"put": job},
+            {"put": history},
+            {"put": event},
+            *_replace_indexes(job, previous),
+        ]
+    )
+    return job
+
+
 def post_job(payload: dict[str, Any], actor: str = "ops") -> dict[str, Any]:
     title = _require_text(payload.get("title"), "title")
     company = _require_text(payload.get("company"), "company")
@@ -533,18 +630,26 @@ def post_job(payload: dict[str, Any], actor: str = "ops") -> dict[str, Any]:
     summary = _require_text(payload.get("summary"), "summary", required=False, limit=MAX_TEXT)
     source = _require_text(payload.get("source"), "source", required=False)
     required_fields = parse_required_fields(payload.get("required_fields"))
+    already_applied = _parse_already_applied(payload.get("already_applied"))
+    waiting_on = _optional_string(payload, "waiting_on")
+    note = _optional_string(payload, "note", limit=MAX_TEXT)
     store = get_store()
     existing_lock = store.get_item(f"URL#{normalized}", "LOCK")
     if existing_lock:
         job = _load_job(existing_lock["job_id"])
-        if required_fields and job.get("status") == "proposed" and not _job_required_fields(job):
-            job = _store_required_fields(job, required_fields, actor)
-        result = _public_job(job)
-        result["duplicate"] = True
-        return result
+        return _existing_post_job(
+            job,
+            actor=actor,
+            required_fields=required_fields,
+            already_applied=already_applied,
+            waiting_on=waiting_on,
+            note=note,
+        )
 
     now = clock.isoformat()
     job_id = uuid.uuid4().hex
+    status = "applied" if already_applied else "proposed"
+    applied_note = _already_applied_note(note) if already_applied else ""
     job = {
         "pk": _job_pk(job_id),
         "sk": "META",
@@ -557,15 +662,23 @@ def post_job(payload: dict[str, Any], actor: str = "ops") -> dict[str, Any]:
         "salary": salary,
         "summary": summary,
         "source": source,
-        "status": "proposed",
-        "waiting_on": "",
+        "status": status,
+        "waiting_on": (waiting_on or "") if already_applied else "",
         "required_fields": required_fields,
         "application_fields": {},
         "created_at": now,
         "updated_at": now,
     }
-    history = _history_item(job_id, now, actor, "created", {"status": "proposed", "url": url})
-    event = _event_item(at=now, event_type="proposed", job=job, title=f"Proposed: {title}")
+    history_detail: dict[str, Any] = {"status": status, "url": url}
+    if already_applied:
+        history_detail["note"] = applied_note
+        history_detail["already_applied"] = True
+        if job["waiting_on"]:
+            history_detail["waiting_on"] = job["waiting_on"]
+    history = _history_item(job_id, now, actor, "created", history_detail)
+    event_title = f"Applied: {title}" if already_applied else f"Proposed: {title}"
+    event_extra = {"note": applied_note} if already_applied else None
+    event = _event_item(at=now, event_type=status, job=job, title=event_title, extra=event_extra)
     operations = [
         {"put": job},
         {"put": {"pk": f"URL#{normalized}", "sk": "LOCK", "job_id": job_id}, "if_absent": True},
@@ -580,14 +693,15 @@ def post_job(payload: dict[str, Any], actor: str = "ops") -> dict[str, Any]:
         if not lock:
             raise AppError("could not create job", 409)
         existing = _load_job(lock["job_id"])
-        if required_fields and existing.get("status") == "proposed" and not _job_required_fields(existing):
-            existing = _store_required_fields(existing, required_fields, actor)
-        result = _public_job(existing)
-        result["duplicate"] = True
-        return result
-    result = _public_job(job)
-    result["duplicate"] = False
-    return result
+        return _existing_post_job(
+            existing,
+            actor=actor,
+            required_fields=required_fields,
+            already_applied=already_applied,
+            waiting_on=waiting_on,
+            note=note,
+        )
+    return _post_job_result(job, created=True, duplicate=False)
 
 
 def list_jobs(status: Any = None, limit: Any = None, cursor: Any = None) -> dict[str, Any]:
