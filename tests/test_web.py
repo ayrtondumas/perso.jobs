@@ -1,7 +1,7 @@
 from urllib.parse import urlencode
 
 from jobs.crypto import COOKIE_NAME, LOGIN_CSRF_COOKIE
-from jobs.domain import add_meeting, decide_job, post_job, update_status
+from jobs.domain import add_meeting, decide_job, list_jobs, post_job, update_status
 from jobs.handler import handler
 from jobs.store import get_store
 from conftest import OPS_TOKEN, USER_SECRET, cookie_value, login
@@ -45,11 +45,17 @@ def test_login_page_and_bad_secret(make_event):
 
 def test_website_rejects_missing_bad_cookie_and_ops_bearer(make_event):
     missing = handler(make_event("GET", "/"), None)
+    suggested_missing = handler(make_event("GET", "/suggested"), None)
     proposed_missing = handler(make_event("GET", "/proposed"), None)
     calendar_missing = handler(make_event("GET", "/calendar"), None)
     bad = handler(make_event("GET", "/", cookies=[f"{COOKIE_NAME}=not-a-session"]), None)
+    suggested_bad = handler(make_event("GET", "/suggested", cookies=[f"{COOKIE_NAME}=not-a-session"]), None)
     proposed_bad = handler(make_event("GET", "/proposed", cookies=[f"{COOKIE_NAME}=not-a-session"]), None)
     bearer = handler(make_event("GET", "/", headers={"authorization": f"Bearer {OPS_TOKEN}"}), None)
+    suggested_bearer = handler(
+        make_event("GET", "/suggested", headers={"authorization": f"Bearer {OPS_TOKEN}"}),
+        None,
+    )
     proposed_bearer = handler(
         make_event("GET", "/proposed", headers={"authorization": f"Bearer {OPS_TOKEN}"}),
         None,
@@ -57,14 +63,19 @@ def test_website_rejects_missing_bad_cookie_and_ops_bearer(make_event):
     post = handler(make_event("POST", "/jobs/abc/accept", body="csrf=x"), None)
     assert missing["statusCode"] == 302
     assert missing["headers"]["location"] == "/login"
+    assert suggested_missing["statusCode"] == 302
+    assert suggested_missing["headers"]["location"] == "/login"
     assert proposed_missing["statusCode"] == 302
     assert proposed_missing["headers"]["location"] == "/login"
     assert calendar_missing["statusCode"] == 302
     assert calendar_missing["headers"]["location"] == "/login"
     assert bad["statusCode"] == 302
+    assert suggested_bad["statusCode"] == 302
+    assert suggested_bad["headers"]["location"] == "/login"
     assert proposed_bad["statusCode"] == 302
     assert proposed_bad["headers"]["location"] == "/login"
     assert bearer["statusCode"] == 302
+    assert suggested_bearer["statusCode"] == 302
     assert proposed_bearer["statusCode"] == 302
     assert post["statusCode"] == 401
 
@@ -176,17 +187,31 @@ def test_homepage_renders_kanban_board(make_event):
     assert "History &amp; meetings" in body
     assert f"/jobs/{waiting['id']}" in body
     assert f"/jobs/{proposed['id']}" not in body
-    assert "href=\"/proposed\"" in body or "href='/proposed'" in body
-    assert "Proposed <span class=\"nav-count is-waiting\">1</span>" in body
-    assert "Open the Proposed inbox" in body
+    assert "href=\"/suggested\"" in body or "href='/suggested'" in body
+    assert "Suggested <span class=\"nav-count is-waiting\">1</span>" in body
+    assert "Open the Suggested inbox" in body
+    assert "Proposed" not in body
     assert "<details class=\"rejected\"" in body
     assert "Nope Role" in body
     assert "cdn" not in body.lower()
 
 
-def test_proposed_page_renders_review_cards_and_empty_state(make_event):
+def test_proposed_redirects_to_suggested(make_event):
+    logged_out = handler(make_event("GET", "/proposed"), None)
     session = _session_cookie(make_event)
-    empty = handler(make_event("GET", "/proposed", cookies=[f"{COOKIE_NAME}={session}"]), None)
+    redirected = handler(make_event("GET", "/proposed", cookies=[f"{COOKIE_NAME}={session}"]), None)
+    suggested = handler(make_event("GET", "/suggested", cookies=[f"{COOKIE_NAME}={session}"]), None)
+    assert logged_out["statusCode"] == 302
+    assert logged_out["headers"]["location"] == "/login"
+    assert redirected["statusCode"] == 302
+    assert redirected["headers"]["location"] == "/suggested"
+    assert suggested["statusCode"] == 200
+    assert "Suggested jobs" in suggested["body"]
+
+
+def test_suggested_page_renders_review_cards_and_empty_state(make_event):
+    session = _session_cookie(make_event)
+    empty = handler(make_event("GET", "/suggested", cookies=[f"{COOKIE_NAME}={session}"]), None)
     job = post_job(
         {
             "title": "Review Role",
@@ -208,13 +233,16 @@ def test_proposed_page_renders_review_cards_and_empty_state(make_event):
             ],
         }
     )
-    page = handler(make_event("GET", "/proposed", cookies=[f"{COOKIE_NAME}={session}"]), None)
+    page = handler(make_event("GET", "/suggested", cookies=[f"{COOKIE_NAME}={session}"]), None)
     body = page["body"]
+    listed = handler(make_event("GET", "/suggested", cookies=[f"{COOKIE_NAME}={session}"]), None)
     assert empty["statusCode"] == 200
-    assert "No proposed jobs" in empty["body"]
-    assert "Proposed <span class=\"nav-count is-empty\">0</span>" in empty["body"]
+    assert "No suggested jobs" in empty["body"]
+    assert "Suggested <span class=\"nav-count is-empty\">0</span>" in empty["body"]
+    assert "Proposed" not in empty["body"]
     assert page["statusCode"] == 200
-    assert "Proposed jobs" in body
+    assert "Suggested jobs" in body
+    assert listed["statusCode"] == 200
     assert "Review Role" in body
     assert "Inbox Co" in body
     assert "Remote" in body
@@ -229,14 +257,15 @@ def test_proposed_page_renders_review_cards_and_empty_state(make_event):
     assert "Hello team" in body
     assert "Accept" in body
     assert "Reject" in body
-    assert "name='next' value='/proposed'" in body
+    assert "name='next' value='/suggested'" in body
     assert f"/jobs/{job['id']}/accept" in body
     assert f"/jobs/{job['id']}/reject" in body
-    assert "Proposed <span class=\"nav-count is-waiting\">1</span>" in body
+    assert "Suggested <span class=\"nav-count is-waiting\">1</span>" in body
+    assert "Proposed" not in body
     assert "cdn" not in body.lower()
 
 
-def test_accept_and_reject_from_proposed_return_to_inbox(make_event):
+def test_accept_and_reject_from_suggested_return_to_inbox(make_event):
     session = _session_cookie(make_event)
     accepted = post_job(
         {
@@ -255,14 +284,14 @@ def test_accept_and_reject_from_proposed_return_to_inbox(make_event):
         }
     )
     rejected = post_job({"title": "Reject Inbox Role", "company": "Co", "url": "https://jobs.example.com/reject-inbox"})
-    page = handler(make_event("GET", "/proposed", cookies=[f"{COOKIE_NAME}={session}"]), None)
+    page = handler(make_event("GET", "/suggested", cookies=[f"{COOKIE_NAME}={session}"]), None)
     csrf = _csrf_from_html(page["body"])
     missing_csrf = handler(
         make_event(
             "POST",
             f"/jobs/{accepted['id']}/accept",
             cookies=[f"{COOKIE_NAME}={session}"],
-            body=urlencode({"next": "/proposed", "field_cover_note": "Hi", "field_start_window": "Soon"}),
+            body=urlencode({"next": "/suggested", "field_cover_note": "Hi", "field_start_window": "Soon"}),
         ),
         None,
     )
@@ -271,7 +300,7 @@ def test_accept_and_reject_from_proposed_return_to_inbox(make_event):
             "POST",
             f"/jobs/{accepted['id']}/accept",
             cookies=[f"{COOKIE_NAME}={session}"],
-            body=urlencode({"csrf": csrf, "next": "/proposed", "field_cover_note": "Draft note"}),
+            body=urlencode({"csrf": csrf, "next": "/suggested", "field_cover_note": "Draft note"}),
         ),
         None,
     )
@@ -283,7 +312,7 @@ def test_accept_and_reject_from_proposed_return_to_inbox(make_event):
             body=urlencode(
                 {
                     "csrf": csrf,
-                    "next": "/proposed",
+                    "next": "/suggested",
                     "field_cover_note": "Please consider me.",
                     "field_start_window": "Soon",
                 }
@@ -296,25 +325,27 @@ def test_accept_and_reject_from_proposed_return_to_inbox(make_event):
             "POST",
             f"/jobs/{rejected['id']}/reject",
             cookies=[f"{COOKIE_NAME}={session}"],
-            body=urlencode({"csrf": csrf, "next": "/proposed"}),
+            body=urlencode({"csrf": csrf, "next": "/suggested"}),
         ),
         None,
     )
-    remaining = handler(make_event("GET", "/proposed", cookies=[f"{COOKIE_NAME}={session}"]), None)
+    remaining = handler(make_event("GET", "/suggested", cookies=[f"{COOKIE_NAME}={session}"]), None)
     board = handler(make_event("GET", "/", cookies=[f"{COOKIE_NAME}={session}"]), None)
+    listed = list_jobs("accepted")
     assert missing_csrf["statusCode"] == 403
     assert invalid["statusCode"] == 400
-    assert "Proposed jobs" in invalid["body"]
+    assert "Suggested jobs" in invalid["body"]
     assert "Draft note" in invalid["body"]
     assert "required" in invalid["body"].lower()
     assert accept["statusCode"] == 302
-    assert accept["headers"]["location"] == "/proposed"
+    assert accept["headers"]["location"] == "/suggested"
     assert reject["statusCode"] == 302
-    assert reject["headers"]["location"] == "/proposed"
+    assert reject["headers"]["location"] == "/suggested"
     assert "Accept Inbox Role" not in remaining["body"]
     assert "Reject Inbox Role" not in remaining["body"]
-    assert "No proposed jobs" in remaining["body"]
+    assert "No suggested jobs" in remaining["body"]
     assert "Accept Inbox Role" in board["body"]
+    assert listed["jobs"][0]["status"] == "accepted"
 
 
 def test_calendar_shows_meetings_applied_and_status_events(make_event):
@@ -381,14 +412,16 @@ def test_html_escapes_job_text_and_blocks_unsafe_links(make_event):
     index["url"] = "javascript:alert(1)"
     store.put_item(index)
     board = handler(make_event("GET", "/", cookies=[f"{COOKIE_NAME}={session}"]), None)
-    proposed = handler(make_event("GET", "/proposed", cookies=[f"{COOKIE_NAME}={session}"]), None)
+    suggested = handler(make_event("GET", "/suggested", cookies=[f"{COOKIE_NAME}={session}"]), None)
     detail = handler(make_event("GET", f"/jobs/{job['id']}", cookies=[f"{COOKIE_NAME}={session}"]), None)
     assert "<script>alert(1)</script>" not in board["body"]
-    assert "<script>alert(1)</script>" not in proposed["body"]
-    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in proposed["body"]
-    assert "Co &amp; Sons" in proposed["body"]
-    assert "javascript:alert(1)" in proposed["body"]
-    assert "href='javascript:alert(1)'" not in proposed["body"]
+    assert "<script>alert(1)</script>" not in suggested["body"]
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in suggested["body"]
+    assert "Co &amp; Sons" in suggested["body"]
+    assert "javascript:alert(1)" in suggested["body"]
+    assert "href='javascript:alert(1)'" not in suggested["body"]
+    assert "Suggested" in detail["body"]
+    assert ">proposed<" not in detail["body"]
     assert "<img src=x onerror=alert(1)>" not in detail["body"]
     assert "&lt;img src=x onerror=alert(1)&gt;" in detail["body"]
 
@@ -429,14 +462,14 @@ def test_pages_include_mobile_viewport_and_responsive_layout(make_event):
         }
     )
     board = handler(make_event("GET", "/", cookies=[f"{COOKIE_NAME}={session}"]), None)
-    proposed_page = handler(make_event("GET", "/proposed", cookies=[f"{COOKIE_NAME}={session}"]), None)
+    suggested_page = handler(make_event("GET", "/suggested", cookies=[f"{COOKIE_NAME}={session}"]), None)
     calendar = handler(
         make_event("GET", "/calendar", cookies=[f"{COOKIE_NAME}={session}"], query={"month": "2099-04"}),
         None,
     )
     detail = handler(make_event("GET", f"/jobs/{job['id']}", cookies=[f"{COOKIE_NAME}={session}"]), None)
     css = handler(make_event("GET", "/static/app.css"), None)
-    pages = (login_body, board["body"], proposed_page["body"], calendar["body"], detail["body"])
+    pages = (login_body, board["body"], suggested_page["body"], calendar["body"], detail["body"])
     for body in pages:
         assert "name='viewport'" in body
         assert "width=device-width, initial-scale=1" in body
@@ -465,8 +498,9 @@ def test_pages_include_mobile_viewport_and_responsive_layout(make_event):
     assert "href='#status-accepted'" in board["body"]
     assert "id=\"status-rejected\"" in board["body"] or "id='status-rejected'" in board["body"]
     assert "Proposed Mobile Role" not in board["body"]
-    assert "Proposed Mobile Role" in proposed_page["body"]
-    assert f"/jobs/{proposed['id']}" in proposed_page["body"]
+    assert "Proposed Mobile Role" in suggested_page["body"]
+    assert f"/jobs/{proposed['id']}" in suggested_page["body"]
+    assert "Suggested jobs" in suggested_page["body"]
     assert "flex: 0 0 272px" in stylesheet
     assert "min-width: 272px" in stylesheet
     assert "word-break: normal" in stylesheet

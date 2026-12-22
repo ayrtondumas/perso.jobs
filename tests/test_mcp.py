@@ -48,6 +48,11 @@ def test_mcp_initialize_and_lists_tools(make_event):
     }
     assert "accept_job" not in names
     assert "reject_job" not in names
+    tools = {tool["name"]: tool for tool in listed["result"]["tools"]}
+    assert "prefill" in tools["post_job"]["description"]
+    assert "default" in tools["post_job"]["description"]
+    assert "value" in tools["post_job"]["description"]
+    assert "required_fields" in tools["post_job"]["description"]
 
 
 def test_post_job_creates_proposed_and_deduplicates_normalized_url(make_event):

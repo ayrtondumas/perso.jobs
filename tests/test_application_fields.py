@@ -203,7 +203,7 @@ def test_set_required_fields_only_on_proposed_jobs(make_event):
 def test_website_accept_requires_fields_and_preserves_proposed_status(make_event):
     session = _session_cookie(make_event)
     job = _post_with_fields(make_event, url="https://jobs.example.com/need-fields")
-    proposed = handler(make_event("GET", "/proposed", cookies=[f"{COOKIE_NAME}={session}"]), None)
+    proposed = handler(make_event("GET", "/suggested", cookies=[f"{COOKIE_NAME}={session}"]), None)
     csrf = _csrf_from_html(proposed["body"])
     refused = handler(
         make_event(
@@ -213,7 +213,7 @@ def test_website_accept_requires_fields_and_preserves_proposed_status(make_event
             body=urlencode(
                 {
                     "csrf": csrf,
-                    "next": "/proposed",
+                    "next": "/suggested",
                     "field_cover_letter": "Draft letter",
                     "field_expected_salary": "90000",
                     "field_notice_period": "1 month",
@@ -227,7 +227,7 @@ def test_website_accept_requires_fields_and_preserves_proposed_status(make_event
     assert "I build reliable systems." in proposed["body"]
     assert "Accept" in proposed["body"]
     assert refused["statusCode"] == 400
-    assert "Proposed jobs" in refused["body"]
+    assert "Suggested jobs" in refused["body"]
     assert "required" in refused["body"].lower()
     assert "Draft letter" in refused["body"]
     assert "90000" in refused["body"]
@@ -238,7 +238,7 @@ def test_website_accept_requires_fields_and_preserves_proposed_status(make_event
 def test_website_accept_saves_application_fields_and_user_history(make_event):
     session = _session_cookie(make_event)
     job = _post_with_fields(make_event, url="https://jobs.example.com/save-fields")
-    proposed = handler(make_event("GET", "/proposed", cookies=[f"{COOKIE_NAME}={session}"]), None)
+    proposed = handler(make_event("GET", "/suggested", cookies=[f"{COOKIE_NAME}={session}"]), None)
     csrf = _csrf_from_html(proposed["body"])
     accepted = handler(
         make_event(
@@ -280,7 +280,7 @@ def test_website_accept_saves_application_fields_and_user_history(make_event):
 def test_website_reject_does_not_require_fields(make_event):
     session = _session_cookie(make_event)
     job = _post_with_fields(make_event, url="https://jobs.example.com/reject-fields")
-    proposed = handler(make_event("GET", "/proposed", cookies=[f"{COOKIE_NAME}={session}"]), None)
+    proposed = handler(make_event("GET", "/suggested", cookies=[f"{COOKIE_NAME}={session}"]), None)
     csrf = _csrf_from_html(proposed["body"])
     rejected = handler(
         make_event(
@@ -422,7 +422,7 @@ def test_xss_payloads_in_fields_are_escaped(make_event):
             ],
         }
     )
-    proposed = handler(make_event("GET", "/proposed", cookies=[f"{COOKIE_NAME}={session}"]), None)
+    proposed = handler(make_event("GET", "/suggested", cookies=[f"{COOKIE_NAME}={session}"]), None)
     detail = handler(make_event("GET", f"/jobs/{job['id']}", cookies=[f"{COOKIE_NAME}={session}"]), None)
     csrf = _csrf_from_html(proposed["body"])
     handler(
@@ -513,3 +513,191 @@ def test_mcp_requires_token_for_required_fields_tools(make_event):
         token=None,
     )
     assert missing["statusCode"] == 401
+
+
+def test_post_job_and_set_required_fields_accept_prefill_aliases(make_event):
+    posted = mcp_tool(
+        make_event,
+        "post_job",
+        {
+            "title": "Alias Role",
+            "company": "Co",
+            "url": "https://jobs.example.com/prefill-aliases",
+            "required_fields": [
+                {"key": "cover_letter", "label": "Cover letter", "type": "textarea", "default": "From default"},
+                {"key": "portfolio_url", "label": "Portfolio", "type": "url", "value": "https://cv.example.com/alias"},
+                {
+                    "key": "notice_period",
+                    "label": "Notice period",
+                    "prefill": "Wins",
+                    "default": "Ignored default",
+                    "value": "Ignored value",
+                },
+                {"key": "start_window", "label": "Start window", "prefill": "", "default": "Soon"},
+                {"key": "work_permit", "label": "Work permit", "type": "checkbox", "value": True},
+            ],
+        },
+    )[2]
+    updated = mcp_tool(
+        make_event,
+        "set_required_fields",
+        {
+            "job_id": posted["id"],
+            "required_fields": [
+                {"key": "motivation", "label": "Motivation", "type": "textarea", "default": "Alias motivation"},
+                {"key": "salary_ask", "label": "Salary", "type": "number", "value": "91000"},
+            ],
+        },
+    )[2]
+    listed = json.loads(mcp_call(make_event, "tools/list")["body"])
+    tools = {tool["name"]: tool for tool in listed["result"]["tools"]}
+    post_props = tools["post_job"]["inputSchema"]["properties"]["required_fields"]["items"]["properties"]
+    set_props = tools["set_required_fields"]["inputSchema"]["properties"]["required_fields"]["items"]["properties"]
+    assert posted["status"] == "proposed"
+    assert posted["required_fields"][0]["prefill"] == "From default"
+    assert posted["required_fields"][1]["prefill"] == "https://cv.example.com/alias"
+    assert posted["required_fields"][2]["prefill"] == "Wins"
+    assert posted["required_fields"][3]["prefill"] == "Soon"
+    assert posted["required_fields"][4]["prefill"] is True
+    assert "default" not in posted["required_fields"][0]
+    assert "value" not in posted["required_fields"][1]
+    assert updated["required_fields"][0]["prefill"] == "Alias motivation"
+    assert updated["required_fields"][1]["prefill"] == "91000"
+    assert updated["status"] == "proposed"
+    for props in (post_props, set_props):
+        assert "prefill" in props
+        assert "default" in props
+        assert "value" in props
+    assert "default" in tools["post_job"]["description"]
+    assert "value" in tools["post_job"]["description"]
+    assert "prefill" in tools["set_required_fields"]["description"]
+    assert "default" in tools["set_required_fields"]["description"]
+    assert "value" in tools["set_required_fields"]["description"]
+
+
+def test_set_required_fields_keeps_application_fields_on_proposed_jobs(make_event):
+    job = mcp_tool(
+        make_event,
+        "post_job",
+        {
+            "title": "Keep answers",
+            "company": "Co",
+            "url": "https://jobs.example.com/keep-answers",
+            "required_fields": [{"key": "cover_letter", "label": "Cover letter", "prefill": "Hello"}],
+        },
+    )[2]
+    store = get_store()
+    meta = store.get_item(f"JOB#{job['id']}", "META")
+    meta["application_fields"] = {"cover_letter": "User draft"}
+    store.put_item(meta)
+    updated = mcp_tool(
+        make_event,
+        "set_required_fields",
+        {
+            "job_id": job["id"],
+            "required_fields": [{"key": "motivation", "label": "Motivation", "default": "Because"}],
+        },
+    )[2]
+    detail = mcp_tool(make_event, "get_job", {"job_id": job["id"]})[2]
+    assert updated["status"] == "proposed"
+    assert updated["required_fields"][0]["key"] == "motivation"
+    assert updated["required_fields"][0]["prefill"] == "Because"
+    assert updated["application_fields"] == {"cover_letter": "User draft"}
+    assert detail["application_fields"] == {"cover_letter": "User draft"}
+    decide_job(job["id"], "accepted", actor="user", application_fields={"motivation": "Ready"})
+    _, blocked, _, text = mcp_tool(
+        make_event,
+        "set_required_fields",
+        {"job_id": job["id"], "required_fields": [{"key": "other", "label": "Other", "value": "Nope"}]},
+    )
+    after = mcp_tool(make_event, "get_job", {"job_id": job["id"]})[2]
+    assert blocked["isError"] is True
+    assert "proposed" in text
+    assert after["status"] == "accepted"
+    assert after["required_fields"][0]["key"] == "motivation"
+    assert after["application_fields"]["motivation"] == "Ready"
+
+
+def test_post_job_updates_required_fields_on_existing_proposed_job(make_event):
+    first = mcp_tool(
+        make_event,
+        "post_job",
+        {
+            "title": "Role",
+            "company": "Co",
+            "url": "https://jobs.example.com/replace-fields",
+            "required_fields": [{"key": "cover_letter", "label": "Cover letter", "prefill": "First"}],
+        },
+    )[2]
+    store = get_store()
+    meta = store.get_item(f"JOB#{first['id']}", "META")
+    meta["application_fields"] = {"cover_letter": "Keep me"}
+    store.put_item(meta)
+    second = mcp_tool(
+        make_event,
+        "post_job",
+        {
+            "title": "Role",
+            "company": "Co",
+            "url": "https://jobs.example.com/replace-fields",
+            "required_fields": [
+                {"key": "motivation", "label": "Motivation", "type": "textarea", "default": "Updated via post_job"},
+                {"key": "salary_ask", "label": "Salary", "type": "number", "value": "88000"},
+            ],
+        },
+    )[2]
+    decide_job(
+        first["id"],
+        "accepted",
+        actor="user",
+        application_fields={"motivation": "Accepted later", "salary_ask": "88000"},
+    )
+    third = mcp_tool(
+        make_event,
+        "post_job",
+        {
+            "title": "Role",
+            "company": "Co",
+            "url": "https://jobs.example.com/replace-fields",
+            "required_fields": [{"key": "other", "label": "Other", "prefill": "Should not apply"}],
+        },
+    )[2]
+    detail = mcp_tool(make_event, "get_job", {"job_id": first["id"]})[2]
+    assert first["status"] == "proposed"
+    assert second["duplicate"] is True
+    assert second["id"] == first["id"]
+    assert second["status"] == "proposed"
+    assert [field["key"] for field in second["required_fields"]] == ["motivation", "salary_ask"]
+    assert second["required_fields"][0]["prefill"] == "Updated via post_job"
+    assert second["required_fields"][1]["prefill"] == "88000"
+    assert second["application_fields"] == {"cover_letter": "Keep me"}
+    assert third["duplicate"] is True
+    assert third["status"] == "accepted"
+    assert [field["key"] for field in detail["required_fields"]] == ["motivation", "salary_ask"]
+    assert detail["application_fields"]["motivation"] == "Accepted later"
+    assert "other" not in {field["key"] for field in detail["required_fields"]}
+
+
+def test_suggested_ui_labels_keep_proposed_mcp_status(make_event):
+    session = _session_cookie(make_event)
+    job = mcp_tool(
+        make_event,
+        "post_job",
+        {"title": "Label Role", "company": "Co", "url": "https://jobs.example.com/label-role"},
+    )[2]
+    suggested = handler(make_event("GET", "/suggested", cookies=[f"{COOKIE_NAME}={session}"]), None)
+    detail = handler(make_event("GET", f"/jobs/{job['id']}", cookies=[f"{COOKIE_NAME}={session}"]), None)
+    calendar = handler(make_event("GET", "/calendar", cookies=[f"{COOKIE_NAME}={session}"]), None)
+    listed = mcp_tool(make_event, "list_jobs", {"status": "proposed"})[2]["jobs"][0]
+    stored = get_store().get_item(f"JOB#{job['id']}", "META")
+    assert job["status"] == "proposed"
+    assert listed["status"] == "proposed"
+    assert stored["status"] == "proposed"
+    assert "Suggested jobs" in suggested["body"]
+    assert "Suggested" in suggested["body"]
+    assert "Proposed" not in suggested["body"]
+    assert "Suggested" in detail["body"]
+    assert "status: Suggested" in detail["body"]
+    assert "Suggested" in calendar["body"]
+    assert "Suggested: Label Role" in calendar["body"]
+    assert "Proposed" not in calendar["body"]

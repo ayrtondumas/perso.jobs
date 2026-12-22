@@ -31,7 +31,7 @@ from jobs.static_assets import handle_static
 from jobs.urls import is_http_url
 
 STATUS_LABELS = {
-    "proposed": "Proposed",
+    "proposed": "Suggested",
     "accepted": "Accepted",
     "rejected": "Rejected",
     "applied": "Applied",
@@ -45,7 +45,7 @@ STATUS_LABELS = {
 }
 
 EVENT_LABELS = {
-    "proposed": "Proposed",
+    "proposed": "Suggested",
     "accepted": "Accepted",
     "rejected": "Rejected",
     "applied": "Applied",
@@ -100,8 +100,10 @@ def handle_web(event: dict[str, Any], method: str, path: str) -> dict[str, Any]:
         return html_response(401, _page("Sign in required", "<p>Sign in required.</p>", session=None))
     if path == "/" and method == "GET":
         return html_response(200, _board_page(session))
+    if path == "/suggested" and method == "GET":
+        return html_response(200, _suggested_page(session))
     if path == "/proposed" and method == "GET":
-        return html_response(200, _proposed_page(session))
+        return redirect("/suggested")
     if path == "/calendar" and method == "GET":
         try:
             return html_response(200, _calendar_page(session, query_of(event).get("month")))
@@ -202,8 +204,8 @@ def _job_post(event: dict[str, Any], session: dict[str, Any], path: str) -> dict
         return _render_job_form_error(session, job_id, return_to, exc, submitted, editing=False)
     except AppError as exc:
         return html_response(exc.status, _page("Job", f"<p class='error'>{html.escape(exc.message)}</p>", session))
-    if return_to == "/proposed":
-        return redirect("/proposed")
+    if return_to == "/suggested":
+        return redirect("/suggested")
     return redirect("/")
 
 
@@ -218,8 +220,8 @@ def _application_fields_from_form(form: dict[str, str]) -> dict[str, str]:
 def _safe_return_path(value: str | None, job_id: str) -> str:
     if value == "/":
         return "/"
-    if value == "/proposed":
-        return "/proposed"
+    if value in {"/suggested", "/proposed"}:
+        return "/suggested"
     detail = f"/jobs/{job_id}"
     if value == detail:
         return detail
@@ -238,10 +240,10 @@ def _render_job_form_error(
     draft = dict(exc.values)
     draft.update({key: submitted[key] for key in submitted})
     try:
-        if return_to in {"/", "/proposed"} and not editing:
+        if return_to in {"/", "/suggested"} and not editing:
             return html_response(
                 400,
-                _proposed_page(
+                _suggested_page(
                     session,
                     error_job_id=job_id,
                     error_message=exc.message,
@@ -298,8 +300,8 @@ def _proposed_banner(count: int) -> str:
     verb = "is" if count == 1 else "are"
     return (
         f"<div class='notification is-link is-light proposed-banner'>"
-        f"<p>{count} proposed {noun} {verb} waiting for review. "
-        f"<a href='/proposed'>Open the Proposed inbox</a></p></div>"
+        f"<p>{count} suggested {noun} {verb} waiting for review. "
+        f"<a href='/suggested'>Open the Suggested inbox</a></p></div>"
     )
 
 
@@ -339,7 +341,7 @@ def _board_page(session: dict[str, Any]) -> str:
     return _page("Board", body, session, active="board")
 
 
-def _proposed_page(
+def _suggested_page(
     session: dict[str, Any],
     error_job_id: str | None = None,
     error_message: str = "",
@@ -365,7 +367,7 @@ def _proposed_page(
     else:
         listing = (
             "<div class='box proposed-empty'>"
-            "<h2 class='title is-5'>No proposed jobs</h2>"
+            "<h2 class='title is-5'>No suggested jobs</h2>"
             "<p class='muted'>New roles posted for review will appear here. "
             "Accepted applications stay on the board.</p>"
             "<a class='button is-link' href='/'>Go to board</a>"
@@ -374,13 +376,13 @@ def _proposed_page(
     body = f"""
     <div class="proposed-page">
       <div class="proposed-head">
-        <h1 class="title is-3">Proposed jobs <span class="tag is-rounded is-link is-light proposed-count">{count}</span></h1>
+        <h1 class="title is-3">Suggested jobs <span class="tag is-rounded is-link is-light proposed-count">{count}</span></h1>
         <p class="muted page-lead">{count} {noun} waiting for review. Accept a role to add it to the board, or reject it.</p>
       </div>
       {listing}
     </div>
     """
-    return _page("Proposed jobs", body, session, active="proposed")
+    return _page("Suggested jobs", body, session, active="proposed")
 
 
 def _review_card(
@@ -414,7 +416,7 @@ def _review_card(
         _decision_forms(
             job,
             session,
-            return_to="/proposed",
+            return_to="/suggested",
             compact=False,
             error_message=error_message,
             draft_fields=draft_fields,
@@ -538,7 +540,7 @@ def _calendar_page(session: dict[str, Any], month: str | None) -> str:
 
 def _calendar_event(event: dict[str, Any]) -> str:
     kind = event.get("type") or "proposed"
-    label = event.get("title") or EVENT_LABELS.get(kind, kind)
+    label = _event_title(event) or EVENT_LABELS.get(kind, kind)
     href = f"/jobs/{quote(str(event.get('job_id', '')))}"
     return (
         f"<a class='event event-{html.escape(kind)}' href='{html.escape(href, quote=True)}'>"
@@ -563,7 +565,7 @@ def _agenda_item(event: dict[str, Any]) -> str:
     parts = [
         "<div class='card-content'>",
         f"<span class='tag is-light is-rounded {tone} event event-{html.escape(kind)}'>{html.escape(EVENT_LABELS.get(kind, kind))}</span>",
-        f"<strong>{html.escape(event.get('title') or '')}</strong>",
+        f"<strong>{html.escape(_event_title(event))}</strong>",
         f"<div class='meta'><span>{icon('clock')} {html.escape(_display_time(event.get('at')))}</span>"
         f"<span>{icon('building')} {html.escape(event.get('company') or '')}</span></div>",
     ]
@@ -628,7 +630,9 @@ def _job_page(
     history = []
     for entry in job.get("history") or []:
         detail = entry.get("detail") or {}
-        detail_text = ", ".join(f"{key}: {value}" for key, value in detail.items() if value not in ("", None, []))
+        detail_text = ", ".join(
+            f"{key}: {_history_display_value(value)}" for key, value in detail.items() if value not in ("", None, [])
+        )
         action = entry.get("action") or ""
         tone = STATUS_TONE.get(action, "is-link")
         history.append(
@@ -671,8 +675,8 @@ def _job_page(
     if job.get("salary"):
         meta_bits.append(f"<span>{icon('banknote')} {html.escape(job['salary'])}</span>")
     offer_line = f"<p class='offer-line'>{icon('award')} Offer received</p>" if status == "offer" else ""
-    back_href = "/proposed" if status == "proposed" else "/"
-    back_label = "Back to proposed jobs" if status == "proposed" else "Back to board"
+    back_href = "/suggested" if status == "proposed" else "/"
+    back_label = "Back to suggested jobs" if status == "proposed" else "Back to board"
     body = f"""
     <p><a class="back-link" href="{back_href}">{icon("arrow-left")} {back_label}</a></p>
     <div class="detail-grid">
@@ -933,6 +937,19 @@ def _applied_at(job: dict[str, Any]) -> str:
     return ""
 
 
+def _event_title(event: dict[str, Any]) -> str:
+    title = str(event.get("title") or "")
+    if title.startswith("Proposed: "):
+        return "Suggested: " + title[len("Proposed: ") :]
+    return title
+
+
+def _history_display_value(value: Any) -> str:
+    if isinstance(value, str) and value in STATUS_LABELS:
+        return STATUS_LABELS[value]
+    return str(value)
+
+
 def _display_time(value: str | None) -> str:
     if not value:
         return ""
@@ -972,7 +989,7 @@ def _page(title: str, body: str, session: dict[str, Any] | None, active: str = "
         <nav class="site-nav">
           <div class="nav-tabs buttons has-addons">
             <a class="{board_class}" href="/">{icon("layout-dashboard")} Board</a>
-            <a class="{proposed_class}" href="/proposed">{icon("inbox")} Proposed <span class="{count_class}">{proposed_count}</span></a>
+            <a class="{proposed_class}" href="/suggested">{icon("inbox")} Suggested <span class="{count_class}">{proposed_count}</span></a>
             <a class="{calendar_class}" href="/calendar">{icon("calendar")} Calendar</a>
           </div>
           <form method="post" action="/logout">

@@ -21,7 +21,7 @@ SERVER_INFO = {"name": "jobs", "version": "0.1.0"}
 TOOLS = [
     {
         "name": "post_job",
-        "description": "Post a job. By default creates status proposed for the user to accept or reject, and deduplicates on the normalized URL without changing status. Set already_applied to true to log an already-submitted application directly as applied, skipping proposed and accepted. already_applied also promotes an existing proposed job with the same normalized URL to applied; rejected jobs and jobs already applied or later are left unchanged. waiting_on and note are used only when already_applied is true. Optional required_fields are shown to the user on Accept; if this URL already exists as a proposed job with no required_fields and already_applied is not true, they are attached.",
+        "description": "Post a job. By default creates status proposed for the user to accept or reject, and deduplicates on the normalized URL without changing status. Set already_applied to true to log an already-submitted application directly as applied, skipping proposed and accepted. already_applied also promotes an existing proposed job with the same normalized URL to applied; rejected jobs and jobs already applied or later are left unchanged. waiting_on and note are used only when already_applied is true. Optional required_fields are shown to the user on Accept. Each field may set prefill, or the aliases default and then value, for the website default. If this URL already exists as a proposed job and already_applied is not true, provided required_fields replace that job's required_fields in place without changing status or application_fields. Non-proposed jobs are left unchanged.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -46,7 +46,7 @@ TOOLS = [
                 },
                 "required_fields": {
                     "type": "array",
-                    "description": "Fields the user must review before accepting. Prefill from the CV when possible. The user submits answers as application_fields on Accept.",
+                    "description": "Fields the user must review before accepting. Prefill from the CV when possible using prefill, or the aliases default and value. The user submits answers as application_fields on Accept.",
                     "items": {
                         "type": "object",
                         "properties": {
@@ -65,7 +65,13 @@ TOOLS = [
                                 "description": "Whether the user must fill this field to accept. Defaults to true.",
                             },
                             "prefill": {
-                                "description": "Default value from the user's CV. String for most types; boolean or boolean string for checkbox.",
+                                "description": "Default value from the user's CV. String for most types; boolean or boolean string for checkbox. If omitted or empty, default is used, then value.",
+                            },
+                            "default": {
+                                "description": "Alias for prefill. Used only when prefill is omitted or empty.",
+                            },
+                            "value": {
+                                "description": "Alias for prefill. Used only when prefill and default are omitted or empty.",
                             },
                             "placeholder": {"type": "string"},
                             "help_text": {"type": "string"},
@@ -84,7 +90,7 @@ TOOLS = [
     },
     {
         "name": "set_required_fields",
-        "description": "Replace required_fields on a proposed job before the user accepts. Cannot accept, reject, or change the user's application_fields.",
+        "description": "Replace required_fields on a proposed job before the user accepts. Each field may set prefill, or the aliases default and then value. Cannot accept, reject, or change the user's application_fields. Refuses jobs that are not proposed.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -101,7 +107,15 @@ TOOLS = [
                                 "enum": ["text", "textarea", "number", "url", "select", "checkbox"],
                             },
                             "required": {"type": "boolean"},
-                            "prefill": {},
+                            "prefill": {
+                                "description": "Default value shown on the website. If omitted or empty, default is used, then value.",
+                            },
+                            "default": {
+                                "description": "Alias for prefill. Used only when prefill is omitted or empty.",
+                            },
+                            "value": {
+                                "description": "Alias for prefill. Used only when prefill and default are omitted or empty.",
+                            },
                             "placeholder": {"type": "string"},
                             "help_text": {"type": "string"},
                             "options": {"type": "array", "items": {"type": "string"}},
