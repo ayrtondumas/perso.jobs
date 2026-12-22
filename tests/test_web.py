@@ -177,10 +177,20 @@ def test_homepage_renders_kanban_board(make_event):
     assert "id='status-proposed'" not in body
     assert "href='#status-proposed'" not in body
     assert "data-status='accepted'" in body
-    assert "data-status='waiting_hr'" in body
+    assert "data-status='applied'" in body
+    assert "data-status='interviewing'" in body
+    assert "data-status='offer'" in body
+    assert "data-status='waiting_hr'" not in body
+    assert "data-status='waiting_confirmation'" not in body
+    assert "data-status='waiting_interview'" not in body
+    assert "data-status='waiting_decision'" not in body
+    assert "To apply" in body
+    assert "Interviewing" in body
     assert "Board Role" not in body
     assert "Kanban Co" not in body
     assert "Waiting Role" in body
+    assert "Waiting HR" in body
+    assert "status-pill" in body
     assert "Waiting on: recruiter" in body
     assert "History &amp; meetings" in body
     assert f"/jobs/{waiting['id']}" in body
@@ -675,8 +685,8 @@ def test_pages_include_mobile_viewport_and_responsive_layout(make_event):
     assert "Proposed Mobile Role" in suggested_page["body"]
     assert f"/jobs/{proposed['id']}" in suggested_page["body"]
     assert "Suggested jobs" in suggested_page["body"]
-    assert "flex: 0 0 272px" in stylesheet
-    assert "min-width: 272px" in stylesheet
+    assert "grid-template-columns: repeat(4, minmax(0, 1fr))" in stylesheet
+    assert "grid-template-columns: 1fr" in stylesheet
     assert "word-break: normal" in stylesheet
     assert "overflow-wrap: break-word" in stylesheet
     assert "class=\"month-wrap\"" in calendar["body"]
