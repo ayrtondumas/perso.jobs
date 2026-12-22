@@ -363,9 +363,11 @@ a { color: var(--indigo); overflow-wrap: anywhere; word-break: break-word; }
   gap: 6px;
   text-decoration: none;
 }
-.actions { display: flex; gap: 8px; margin-top: 4px; }
+.actions { display: flex; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
 .actions > form,
-.actions > .button { flex: 1 1 0; margin: 0; }
+.actions > .button,
+.actions > details.reject-job { flex: 1 1 0; margin: 0; min-width: 0; }
+.actions > details.reject-job[open] { flex: 1 1 100%; }
 .actions .button, .accept-form .button, .reject-form .button, .fields-form .button, .login .button {
   width: 100%;
   min-height: var(--tap);
@@ -659,6 +661,38 @@ table.month td.today { outline: 2px solid var(--indigo); outline-offset: -2px; }
 .delete-job summary::-webkit-details-marker { display: none; }
 .delete-job p { margin: 10px 0; }
 .delete-job form { margin: 0; }
+.reject-job {
+  border: 1px solid #f0c2c2;
+  border-radius: 12px;
+  padding: 8px 10px;
+  background: #fff7f7;
+}
+.reject-job summary {
+  cursor: pointer;
+  min-height: var(--tap);
+  list-style: none;
+}
+.reject-job summary::-webkit-details-marker { display: none; }
+.reject-job p { margin: 10px 0; }
+.reject-job form { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.reject-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.reject-reasons .button {
+  width: auto;
+  flex: 1 1 140px;
+  min-height: var(--tap);
+}
+.rejection-reason {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: #9f1239;
+  font-weight: 650;
+}
 .meetings { display: flex; flex-direction: column; gap: 10px; }
 .application-fields { margin-top: 8px; display: flex; flex-direction: column; gap: 10px; }
 .application-fields details {
@@ -701,6 +735,7 @@ table.month td.today { outline: 2px solid var(--indigo); outline-offset: -2px; }
 .field .field-error { color: #c81e1e; font-size: 0.88rem; }
 .accept-form, .fields-form { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
 .reject-form { margin: 0; }
+.actions .reject-job { width: 100%; }
 .saved-fields { margin-top: 8px; display: flex; flex-direction: column; gap: 8px; }
 .saved-fields .saved-field {
   background: #f7f8fc;

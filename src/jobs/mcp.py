@@ -129,7 +129,7 @@ TOOLS = [
     },
     {
         "name": "list_jobs",
-        "description": "List jobs, optionally filtered by status. Paginated. Each job includes required_fields and the user's application_fields.",
+        "description": "List jobs, optionally filtered by status. Paginated. Each job includes required_fields, the user's application_fields, and rejection_reason. Rejected jobs include the user's rejection_reason so future searches can be tuned, for example too senior or wrong stack. list_jobs with status rejected returns past rejections and why.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -141,7 +141,7 @@ TOOLS = [
     },
     {
         "name": "get_job",
-        "description": "Get a job with its full history, meetings, required_fields, and the user's application_fields.",
+        "description": "Get a job with its full history, meetings, required_fields, the user's application_fields, and rejection_reason. When the job is rejected, rejection_reason is on the job and in the rejected history entry.",
         "inputSchema": {
             "type": "object",
             "properties": {"job_id": {"type": "string"}},

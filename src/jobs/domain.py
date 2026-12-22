@@ -376,6 +376,7 @@ def _public_job(item: dict[str, Any]) -> dict[str, Any]:
         "source": item.get("source", ""),
         "status": item.get("status", ""),
         "waiting_on": item.get("waiting_on", ""),
+        "rejection_reason": item.get("rejection_reason", "") or "",
         "created_at": item.get("created_at", ""),
         "updated_at": item.get("updated_at", ""),
         "required_fields": _job_required_fields(item),
@@ -423,6 +424,7 @@ def _index_item(job: dict[str, Any], sk: str) -> dict[str, Any]:
         "source": job.get("source", ""),
         "status": job["status"],
         "waiting_on": job.get("waiting_on", ""),
+        "rejection_reason": job.get("rejection_reason", "") or "",
         "created_at": job["created_at"],
         "updated_at": job["updated_at"],
         "required_fields": _job_required_fields(job),
@@ -704,6 +706,7 @@ def post_job(payload: dict[str, Any], actor: str = "ops") -> dict[str, Any]:
         "source": source,
         "status": status,
         "waiting_on": (waiting_on or "") if already_applied else "",
+        "rejection_reason": "",
         "required_fields": required_fields,
         "application_fields": {},
         "created_at": now,
@@ -915,6 +918,10 @@ def _apply_status(
     job = dict(job)
     job["status"] = status
     job["waiting_on"] = waiting_on if status in WAITING_STATUSES else ""
+    if status == "rejected":
+        job["rejection_reason"] = job.get("rejection_reason") or ""
+    else:
+        job["rejection_reason"] = ""
     job["updated_at"] = now
     detail = {"from": previous, "to": status, "waiting_on": job["waiting_on"], "note": note}
     if history_extra:
@@ -966,6 +973,7 @@ def decide_job(
     decision: str,
     actor: str = "user",
     application_fields: dict[str, Any] | None = None,
+    rejection_reason: Any = None,
 ) -> dict[str, Any]:
     if actor != "user":
         raise AppError("only the user can accept or reject a job", 403)
@@ -980,7 +988,13 @@ def decide_job(
         values = normalize_application_fields(job, application_fields or {}, enforce_required=True)
         job = dict(job)
         job["application_fields"] = values
+        job["rejection_reason"] = ""
         history_extra = {"application_field_keys": filled_application_field_keys(values)}
+    else:
+        reason = _require_text(rejection_reason, "rejection_reason", required=False, limit=MAX_SHORT)
+        job = dict(job)
+        job["rejection_reason"] = reason
+        history_extra = {"rejection_reason": reason}
     return _apply_status(job, decision, "", "", actor, action, history_extra=history_extra)
 
 
