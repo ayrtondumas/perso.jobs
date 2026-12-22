@@ -26,7 +26,9 @@ from jobs.domain import (
     update_application_fields,
 )
 from jobs.http import cookies_of, form_of, html_response, query_of, redirect
+from jobs.icons import icon
 from jobs.secrets import user_secret
+from jobs.static_assets import handle_static
 from jobs.urls import is_http_url
 
 STATUS_LABELS = {
@@ -59,140 +61,26 @@ EVENT_LABELS = {
     "meeting_cancelled": "Meeting cancelled",
 }
 
-CSS = """
-:root { color-scheme: light; --bg:#f3efe6; --ink:#1d1a16; --muted:#6b6258; --card:#fffdf8; --line:#ddd4c6; --accent:#1f4d3a; --danger:#8a2b2b; --tap:44px; }
-* { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
-html, body { max-width: 100%; overflow-x: hidden; }
-body { margin:0; font: 16px/1.45 "Iowan Old Style", "Palatino Linotype", Palatino, serif; background:var(--bg); color:var(--ink); }
-a { color: var(--accent); overflow-wrap: anywhere; word-break: break-word; }
-header { display:flex; justify-content:space-between; align-items:center; gap:10px 16px; padding:12px 16px; border-bottom:1px solid var(--line); background:#efe8da; flex-wrap:wrap; }
-header h1 { margin:0; font-size:1.25rem; }
-nav { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-nav a { min-height:var(--tap); display:inline-flex; align-items:center; padding:8px 12px; text-decoration:none; border-radius:8px; }
-nav form { display:flex; margin:0; }
-main { padding:16px; max-width:100%; }
-.muted { color:var(--muted); }
-.wrap, .card, .card h2, .card h3, .job-detail, .history li, .agenda article, .login, .meta, p, td, th { overflow-wrap:anywhere; word-break:break-word; }
-.status-jumps { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 16px; }
-.status-jumps a { min-height:var(--tap); display:inline-flex; align-items:center; gap:6px; padding:8px 12px; border-radius:999px; background:#efe8da; border:1px solid var(--line); color:var(--ink); text-decoration:none; }
-.status-jumps .count { color:var(--muted); }
-.board { display:flex; gap:12px; overflow-x:auto; padding-bottom:12px; align-items:flex-start; -webkit-overflow-scrolling:touch; }
-.column { flex:0 0 260px; background:#e9e1d2; border:1px solid var(--line); border-radius:12px; min-height:180px; scroll-margin-top:12px; }
-.column h2 { margin:0; padding:12px 12px 8px; font-size:0.95rem; display:flex; justify-content:space-between; gap:8px; }
-.column .count { color:var(--muted); font-weight:normal; }
-.cards { display:flex; flex-direction:column; gap:10px; padding:0 10px 12px; }
-.card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; }
-.card h2, .card h3 { margin:0 0 4px; font-size:1.05rem; }
-.card-link, .back-link { min-height:var(--tap); display:inline-flex; align-items:center; }
-.meta { font-size:0.88rem; color:var(--muted); }
-.badge { display:inline-block; margin-top:6px; padding:4px 8px; border-radius:999px; background:#dce8e1; color:#1f4d3a; font-size:0.78rem; }
-.actions { display:flex; gap:8px; margin-top:10px; }
-.actions form { flex:1 1 0; margin:0; }
-.actions button { width:100%; }
-.actions.application-actions { flex-direction:column; }
-button, .button { appearance:none; border:0; border-radius:8px; padding:10px 14px; min-height:var(--tap); background:var(--accent); color:white; cursor:pointer; font:inherit; font-size:16px; text-decoration:none; display:inline-flex; align-items:center; justify-content:center; }
-button.danger { background:var(--danger); }
-button.secondary, .button.secondary { background:#5c564c; }
-form.inline { display:inline; }
-details.rejected { margin-top:18px; background:#e9e1d2; border:1px solid var(--line); border-radius:12px; padding:10px 12px; scroll-margin-top:12px; }
-details.rejected summary { cursor:pointer; font-weight:bold; min-height:var(--tap); display:flex; align-items:center; }
-.login { max-width:360px; margin:12vh auto; background:var(--card); padding:24px; border-radius:12px; border:1px solid var(--line); }
-.login h1 { margin-top:0; }
-.login label { display:block; }
-.login input[type=password] { width:100%; padding:12px; margin:8px 0 12px; font:inherit; font-size:16px; min-height:var(--tap); border:1px solid var(--line); border-radius:8px; background:#fff; }
-.login button { width:100%; }
-.error { color:var(--danger); }
-.cal-nav { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px; flex-wrap:wrap; }
-.cal-nav h2 { margin:0; font-size:1.15rem; text-align:center; flex:1 1 auto; }
-.month-wrap { width:100%; max-width:100%; }
-table.month { width:100%; border-collapse:collapse; background:var(--card); table-layout:fixed; }
-table.month th, table.month td { border:1px solid var(--line); vertical-align:top; width:14.28%; padding:6px; }
-table.month th { height:auto; background:#efe8da; }
-table.month td { height:110px; }
-table.month td.other { background:#f7f3ea; color:var(--muted); }
-table.month td.today { outline:2px solid var(--accent); outline-offset:-2px; }
-.day-num { font-size:0.88rem; color:var(--muted); }
-.day-dots { display:none; }
-.dot { width:7px; height:7px; border-radius:50%; display:inline-block; background:#1f4d3a; }
-.dot.event-meeting { background:#2b5f8a; }
-.dot.event-meeting_cancelled { background:#8a8680; }
-.dot.event-proposed { background:#8a6d1f; }
-.dot.event-accepted { background:#1f4d3a; }
-.dot.event-rejected, .dot.event-declined { background:#8a2b2b; }
-.dot.event-applied { background:#2f4f78; }
-.dot.event-waiting_confirmation, .dot.event-waiting_hr, .dot.event-waiting_interview, .dot.event-waiting_decision { background:#8a5a22; }
-.dot.event-offer { background:#1f6b38; }
-.dot.event-closed { background:#5c564c; }
-.dot-count { font-size:0.7rem; color:var(--muted); }
-.event { display:block; margin:3px 0; padding:3px 6px; border-radius:6px; font-size:0.75rem; text-decoration:none; color:inherit; overflow-wrap:anywhere; }
-.event-meeting { background:#d9e7f5; }
-.event-meeting_cancelled { background:#ececec; text-decoration:line-through; }
-.event-proposed { background:#efe6c9; }
-.event-accepted { background:#dce8e1; }
-.event-rejected, .event-declined { background:#f0d6d6; }
-.event-applied { background:#d9e4f0; }
-.event-waiting_confirmation, .event-waiting_hr, .event-waiting_interview, .event-waiting_decision { background:#f3e0c8; }
-.event-offer { background:#d4edd8; }
-.event-closed { background:#e4e0d8; }
-.agenda { margin-top:24px; }
-.agenda article { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; margin:8px 0; }
-.agenda a, .history a, .job-detail a { min-height:var(--tap); display:inline-flex; align-items:center; }
-.history { list-style:none; padding:0; }
-.history li { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; margin:8px 0; }
-.legend { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
-.job-detail { margin-bottom:16px; }
-.meetings { display:flex; flex-direction:column; gap:10px; }
-.application-fields { margin-top:12px; display:flex; flex-direction:column; gap:10px; }
-.application-fields details { border:1px solid var(--line); border-radius:10px; padding:8px 10px; background:#f7f3ea; }
-.application-fields summary { cursor:pointer; font-weight:bold; min-height:var(--tap); display:flex; align-items:center; }
-.field { display:flex; flex-direction:column; gap:4px; }
-.field label { font-size:0.95rem; }
-.field .help { color:var(--muted); font-size:0.85rem; }
-.field input[type=text], .field input[type=number], .field input[type=url], .field textarea, .field select {
-  width:100%; max-width:100%; padding:10px 12px; font:inherit; font-size:16px; min-height:var(--tap);
-  border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--ink);
+STATUS_TONE = {
+    "proposed": "pui-warn",
+    "accepted": "pui-success",
+    "rejected": "pui-error",
+    "applied": "pui-theme",
+    "waiting_confirmation": "pui-warn",
+    "waiting_hr": "pui-warn",
+    "waiting_interview": "pui-warn",
+    "waiting_decision": "pui-warn",
+    "offer": "pui-success",
+    "declined": "pui-error",
+    "closed": "pui-muted",
+    "meeting": "pui-theme",
+    "meeting_cancelled": "pui-muted",
 }
-.field textarea { min-height:112px; resize:vertical; }
-.field.checkbox { flex-direction:row; align-items:center; gap:10px; min-height:var(--tap); }
-.field.checkbox input { width:22px; height:22px; min-width:22px; min-height:22px; }
-.field.checkbox label { min-height:var(--tap); display:inline-flex; align-items:center; }
-.field .field-error { color:var(--danger); font-size:0.88rem; }
-.accept-form { display:flex; flex-direction:column; gap:10px; margin-top:10px; }
-.accept-form button, .reject-form button, .fields-form button { width:100%; }
-.reject-form { margin-top:8px; }
-.saved-fields { margin-top:12px; display:flex; flex-direction:column; gap:8px; }
-.saved-fields article { background:#f7f3ea; border:1px solid var(--line); border-radius:8px; padding:10px; }
-.fields-form { margin-top:12px; display:flex; flex-direction:column; gap:10px; }
-@media (max-width: 800px) {
-  header { padding:10px 12px; }
-  header h1 { width:100%; }
-  header nav { width:100%; }
-  header nav a, header nav button { flex:1 1 auto; justify-content:center; }
-  .status-jumps a { flex:0 1 auto; }
-  main { padding:12px; }
-  .board { flex-direction:column; overflow-x:visible; }
-  .column { flex:1 1 auto; width:100%; min-height:0; }
-  .actions { flex-direction:column; }
-  .application-fields, .saved-fields, .accept-form, .fields-form { max-width:100%; }
-  .login { margin:24px auto; max-width:none; padding:20px 16px; }
-  .cal-nav .button { min-width:96px; }
-  table.month th, table.month td { padding:4px 2px; }
-  table.month td { height:54px; }
-  table.month th { font-size:0.72rem; text-align:center; padding:8px 2px; }
-  .day-num { text-align:center; font-size:0.8rem; }
-  .day-events { display:none; }
-  .day-dots { display:flex; justify-content:center; align-items:center; gap:3px; flex-wrap:wrap; min-height:12px; margin-top:4px; }
-  .legend .event { font-size:0.72rem; }
-  .card a { min-height:var(--tap); display:inline-flex; align-items:center; }
-}
-@media (min-width: 801px) {
-  .day-dots { display:none; }
-}
-"""
 
 
 def handle_web(event: dict[str, Any], method: str, path: str) -> dict[str, Any]:
+    if path == "/static" or path.startswith("/static/"):
+        return handle_static(method, path)
     if path == "/login" and method == "GET":
         return _login_page()
     if path == "/login" and method == "POST":
@@ -241,15 +129,25 @@ def _csrf_ok(session: dict[str, Any], provided: str | None) -> bool:
 def _login_page(error: str = "", csrf: str | None = None) -> dict[str, Any]:
     token = csrf or new_token()
     body = f"""
-    <div class="login">
-      <h1>Jobs</h1>
-      <p class="muted">Private job-search tracker</p>
-      {"<p class='error'>" + html.escape(error) + "</p>" if error else ""}
-      <form method="post" action="/login">
-        <input type="hidden" name="csrf" value="{html.escape(token, quote=True)}">
-        <label>Login secret<br><input type="password" name="secret" autocomplete="current-password" required></label>
-        <button type="submit">Sign in</button>
-      </form>
+    <div class="login-shell">
+      <div class="pui-card login">
+        <div class="pui-card-content">
+          <div class="brand">
+            <span class="brand-mark">{icon("briefcase", 18)}</span>
+            <h1>Jobs</h1>
+          </div>
+          <p class="muted">Private job-search tracker</p>
+          {"<p class='error'>" + html.escape(error) + "</p>" if error else ""}
+          <form method="post" action="/login">
+            <input type="hidden" name="csrf" value="{html.escape(token, quote=True)}">
+            <label class="pui-field-group">
+              <span>Login secret</span>
+              <input class="pui-input" type="password" name="secret" autocomplete="current-password" required>
+            </label>
+            <button class="pui-btn pui-solid pui-theme" type="submit">{icon("lock")} Sign in</button>
+          </form>
+        </div>
+      </div>
     </div>
     """
     return html_response(
@@ -360,12 +258,16 @@ def _status_jumps(grouped: dict[str, list[dict[str, Any]]]) -> str:
     links = []
     for status in BOARD_COLUMNS:
         count = len(grouped.get(status, []))
+        tone = STATUS_TONE.get(status, "pui-muted")
         links.append(
-            f"<a href='#status-{html.escape(status)}'>{html.escape(STATUS_LABELS[status])} "
-            f"<span class='count'>{count}</span></a>"
+            f"<a class='pui-chip pui-soft {tone} pui-rounded-full' href='#status-{html.escape(status)}'>"
+            f"{html.escape(STATUS_LABELS[status])} <span class='count'>{count}</span></a>"
         )
     rejected_count = len(grouped.get("rejected", []))
-    links.append(f"<a href='#status-rejected'>Rejected <span class='count'>{rejected_count}</span></a>")
+    links.append(
+        f"<a class='pui-chip pui-soft pui-error pui-rounded-full' href='#status-rejected'>"
+        f"Rejected <span class='count'>{rejected_count}</span></a>"
+    )
     return f"<nav class='status-jumps' aria-label='Jump to status'>{''.join(links)}</nav>"
 
 
@@ -393,17 +295,18 @@ def _board_page(
         ) or "<p class='muted'>None</p>"
         columns.append(
             f"<section class='column' id='status-{html.escape(status)}' data-status='{html.escape(status)}'>"
-            f"<h2>{html.escape(STATUS_LABELS[status])} <span class='count'>{len(jobs)}</span></h2>"
+            f"<h2><span>{html.escape(STATUS_LABELS[status])}</span>"
+            f"<span class='pui-badge pui-soft {STATUS_TONE.get(status, 'pui-muted')} pui-rounded-full count'>{len(jobs)}</span></h2>"
             f"<div class='cards'>{cards}</div></section>"
         )
     rejected = grouped.get("rejected", [])
     rejected_cards = "".join(_job_card(job, session, show_actions=False) for job in rejected) or "<p class='muted'>None</p>"
     body = f"""
-    <p class="muted">Review proposed jobs, then track accepted applications across the board.</p>
+    <p class="muted page-lead">Review proposed jobs, then track accepted applications across the board.</p>
     {_status_jumps(grouped)}
     <div class="board">{''.join(columns)}</div>
     <details class="rejected" id="status-rejected">
-      <summary>Rejected ({len(rejected)})</summary>
+      <summary>{icon("x")} Rejected ({len(rejected)})</summary>
       <div class="cards">{rejected_cards}</div>
     </details>
     """
@@ -418,14 +321,26 @@ def _job_card(
     draft_fields: dict[str, Any] | None = None,
     field_errors: dict[str, str] | None = None,
 ) -> str:
-    bits = [f"<h3>{html.escape(job['title'])}</h3>", f"<div>{html.escape(job['company'])}</div>"]
-    meta = " · ".join(html.escape(part) for part in (job.get("location"), job.get("salary")) if part)
-    if meta:
-        bits.append(f"<div class='meta'>{meta}</div>")
+    bits = [
+        "<div class='pui-card-content'>",
+        f"<h3>{html.escape(job['title'])}</h3>",
+        f"<div class='company'>{icon('building')} {html.escape(job['company'])}</div>",
+    ]
+    meta_bits = []
+    if job.get("location"):
+        meta_bits.append(f"<span>{icon('map-pin')} {html.escape(job['location'])}</span>")
+    if job.get("salary"):
+        meta_bits.append(f"<span>{icon('banknote')} {html.escape(job['salary'])}</span>")
+    if meta_bits:
+        bits.append(f"<div class='meta'>{''.join(meta_bits)}</div>")
     if job.get("status") in WAITING_STATUSES and job.get("waiting_on"):
-        bits.append(f"<div class='badge'>Waiting on {html.escape(job['waiting_on'])}</div>")
+        bits.append(
+            f"<div><span class='pui-chip pui-soft pui-warn'>{icon('clock')} Waiting on {html.escape(job['waiting_on'])}</span></div>"
+        )
     bits.append(_safe_link(job.get("url"), "Job posting"))
-    bits.append(f"<div><a class='card-link' href='/jobs/{quote(job['id'])}'>History and meetings</a></div>")
+    bits.append(
+        f"<div><a class='card-link' href='/jobs/{quote(job['id'])}'>{icon('history')} History and meetings</a></div>"
+    )
     if show_actions:
         bits.append(
             _decision_forms(
@@ -438,7 +353,11 @@ def _job_card(
                 field_errors=field_errors,
             )
         )
-    return f"<article class='card' data-job-id='{html.escape(job['id'], quote=True)}'>{''.join(bits)}</article>"
+    bits.append("</div>")
+    return (
+        f"<article class='pui-card job-card card' data-job-id='{html.escape(job['id'], quote=True)}'>"
+        f"{''.join(bits)}</article>"
+    )
 
 
 def _calendar_page(session: dict[str, Any], month: str | None) -> str:
@@ -473,9 +392,9 @@ def _calendar_page(session: dict[str, Any], month: str | None) -> str:
     month_label = html.escape(view["month"])
     body = f"""
     <div class="cal-nav">
-      <a class="button secondary" href="/calendar?month={html.escape(view['prev_month'], quote=True)}">Previous</a>
+      <a class="pui-btn pui-outline pui-surface" href="/calendar?month={html.escape(view['prev_month'], quote=True)}">{icon("chevron-left")} Previous</a>
       <h2>{month_label}</h2>
-      <a class="button secondary" href="/calendar?month={html.escape(view['next_month'], quote=True)}">Next</a>
+      <a class="pui-btn pui-outline pui-surface" href="/calendar?month={html.escape(view['next_month'], quote=True)}">Next {icon("chevron-right")}</a>
     </div>
     <div class="legend">{legend}</div>
     <div class="month-wrap">
@@ -485,7 +404,7 @@ def _calendar_page(session: dict[str, Any], month: str | None) -> str:
       </table>
     </div>
     <section class="agenda">
-      <h2>Upcoming agenda</h2>
+      <h2 class="section-title">{icon("calendar", 18)} Upcoming agenda</h2>
       {agenda}
     </section>
     """
@@ -515,22 +434,36 @@ def _calendar_dots(events: list[dict[str, Any]]) -> str:
 
 def _agenda_item(event: dict[str, Any]) -> str:
     kind = event.get("type") or "proposed"
+    tone = STATUS_TONE.get(kind, "pui-muted")
     parts = [
-        f"<span class='event event-{html.escape(kind)}'>{html.escape(EVENT_LABELS.get(kind, kind))}</span>",
+        "<div class='pui-card-content'>",
+        f"<span class='pui-chip pui-soft {tone} event event-{html.escape(kind)}'>{html.escape(EVENT_LABELS.get(kind, kind))}</span>",
         f"<strong>{html.escape(event.get('title') or '')}</strong>",
-        f"<div class='meta'>{html.escape(_display_time(event.get('at')))} · {html.escape(event.get('company') or '')}</div>",
+        f"<div class='meta'><span>{icon('clock')} {html.escape(_display_time(event.get('at')))}</span>"
+        f"<span>{icon('building')} {html.escape(event.get('company') or '')}</span></div>",
     ]
     if event.get("timezone"):
-        parts.append(f"<div class='meta'>Timezone: {html.escape(event['timezone'])}</div>")
+        parts.append(f"<div class='meta'><span>{icon('map-pin')} Timezone: {html.escape(event['timezone'])}</span></div>")
     if event.get("waiting_on"):
-        parts.append(f"<div class='badge'>Waiting on {html.escape(event['waiting_on'])}</div>")
+        parts.append(
+            f"<div><span class='pui-chip pui-soft pui-warn'>{icon('clock')} Waiting on {html.escape(event['waiting_on'])}</span></div>"
+        )
     participants = event.get("participants") or []
     if participants:
-        parts.append("<div class='meta'>Participants: " + html.escape(", ".join(str(item) for item in participants)) + "</div>")
+        parts.append(
+            "<div class='meta'><span>"
+            + icon("users")
+            + " Participants: "
+            + html.escape(", ".join(str(item) for item in participants))
+            + "</span></div>"
+        )
     if event.get("link"):
         parts.append(_safe_link(event.get("link"), "Meeting link"))
-    parts.append(f"<div><a class='card-link' href='/jobs/{quote(str(event.get('job_id', '')))}'>Open job</a></div>")
-    return f"<article>{''.join(parts)}</article>"
+    parts.append(
+        f"<div><a class='card-link' href='/jobs/{quote(str(event.get('job_id', '')))}'>{icon('briefcase')} Open job</a></div>"
+    )
+    parts.append("</div>")
+    return f"<article class='pui-card'>{''.join(parts)}</article>"
 
 
 def _job_page(
@@ -543,33 +476,42 @@ def _job_page(
 ) -> str:
     waiting = ""
     if job.get("status") in WAITING_STATUSES and job.get("waiting_on"):
-        waiting = f"<div class='badge'>Waiting on {html.escape(job['waiting_on'])}</div>"
+        waiting = (
+            f"<div><span class='pui-chip pui-soft pui-warn'>{icon('clock')} Waiting on {html.escape(job['waiting_on'])}</span></div>"
+        )
     meetings = []
     for meeting in job.get("meetings") or []:
-        status = "cancelled" if meeting.get("cancelled") else "scheduled"
+        cancelled = bool(meeting.get("cancelled"))
+        status = "cancelled" if cancelled else "scheduled"
+        tone = "pui-muted" if cancelled else "pui-theme"
         block = [
-            f"<article class='card'><h3>{html.escape(meeting.get('title') or 'Meeting')}</h3>",
-            f"<div class='meta'>{html.escape(_display_time(meeting.get('start')))} → {html.escape(_display_time(meeting.get('end')))} ({html.escape(meeting.get('timezone') or '')})</div>",
-            f"<div class='badge'>{html.escape(status)}</div>",
+            "<div class='pui-card-content'>",
+            f"<h3>{icon('video')} {html.escape(meeting.get('title') or 'Meeting')}</h3>",
+            f"<div class='meta'><span>{icon('clock')} {html.escape(_display_time(meeting.get('start')))} → {html.escape(_display_time(meeting.get('end')))} ({html.escape(meeting.get('timezone') or '')})</span></div>",
+            f"<div><span class='pui-badge pui-soft {tone}'>{html.escape(status)}</span></div>",
         ]
         participants = meeting.get("participants") or []
         if participants:
-            block.append("<div>Participants: " + html.escape(", ".join(participants)) + "</div>")
+            block.append("<div class='meta'><span>" + icon("users") + " Participants: " + html.escape(", ".join(participants)) + "</span></div>")
         if meeting.get("note"):
             block.append(f"<p>{html.escape(meeting['note'])}</p>")
         block.append(_safe_link(meeting.get("link"), "Meeting link"))
-        block.append("</article>")
-        meetings.append("".join(block))
+        block.append("</div>")
+        meetings.append(f"<article class='pui-card card'>{''.join(block)}</article>")
     history = []
     for entry in job.get("history") or []:
         detail = entry.get("detail") or {}
         detail_text = ", ".join(f"{key}: {value}" for key, value in detail.items() if value not in ("", None, []))
+        action = entry.get("action") or ""
+        tone = STATUS_TONE.get(action, "pui-theme")
         history.append(
-            "<li>"
-            f"<div><strong>{html.escape(entry.get('action') or '')}</strong> · {html.escape(entry.get('actor') or '')}</div>"
-            f"<div class='meta'>{html.escape(_display_time(entry.get('at')))}</div>"
+            "<li class='pui-checkpoint'>"
+            f"<i class='pui-checkpoint-icon pui-soft {tone}'>{icon('circle-dot', 14)}</i>"
+            "<div class='checkpoint-body'>"
+            f"<div><strong>{html.escape(action)}</strong> · {html.escape(entry.get('actor') or '')}</div>"
+            f"<div class='meta'><span>{icon('clock')} {html.escape(_display_time(entry.get('at')))}</span></div>"
             f"<div>{html.escape(detail_text)}</div>"
-            "</li>"
+            "</div></li>"
         )
     actions = ""
     if job.get("status") == "proposed":
@@ -594,23 +536,36 @@ def _job_page(
                 field_errors=field_errors,
                 open_form=editing or bool(error_message),
             )
+    status = job.get("status") or ""
+    tone = STATUS_TONE.get(status, "pui-muted")
+    meta_bits = []
+    if job.get("location"):
+        meta_bits.append(f"<span>{icon('map-pin')} {html.escape(job['location'])}</span>")
+    if job.get("salary"):
+        meta_bits.append(f"<span>{icon('banknote')} {html.escape(job['salary'])}</span>")
     body = f"""
-    <p><a class="back-link" href="/">Back to board</a></p>
-    <article class="card job-detail">
-      <h2>{html.escape(job['title'])}</h2>
-      <p>{html.escape(job['company'])}</p>
-      <p class="meta">{html.escape(STATUS_LABELS.get(job['status'], job['status']))}</p>
-      {waiting}
-      <p class="meta">{html.escape(' · '.join(part for part in (job.get('location'), job.get('salary')) if part))}</p>
-      <p class="wrap">{html.escape(job.get('summary') or '')}</p>
-      {_safe_link(job.get('url'), 'Job posting')}
-      {saved_fields}
-      {actions}
-    </article>
-    <h2>Meetings</h2>
-    <div class="meetings">{''.join(meetings) or "<p class='muted'>No meetings.</p>"}</div>
-    <h2>History</h2>
-    <ul class="history">{''.join(history) or "<li class='muted'>No history.</li>"}</ul>
+    <p><a class="back-link" href="/">{icon("arrow-left")} Back to board</a></p>
+    <div class="detail-grid">
+      <article class="pui-card job-detail card">
+        <div class="pui-card-content">
+          <h2>{html.escape(job['title'])}</h2>
+          <p class="company">{icon("building")} {html.escape(job['company'])}</p>
+          <p><span class="pui-chip pui-soft {tone}">{html.escape(STATUS_LABELS.get(status, status))}</span></p>
+          {waiting}
+          <p class="meta">{''.join(meta_bits)}</p>
+          <p class="wrap">{html.escape(job.get('summary') or '')}</p>
+          {_safe_link(job.get('url'), 'Job posting')}
+          {saved_fields}
+          {actions}
+        </div>
+      </article>
+      <div>
+        <h2 class="section-title">{icon("video", 18)} Meetings</h2>
+        <div class="meetings">{''.join(meetings) or "<p class='muted'>No meetings.</p>"}</div>
+        <h2 class="section-title">{icon("history", 18)} History</h2>
+        <ul class="history pui-timeline">{''.join(history) or "<li class='muted'>No history.</li>"}</ul>
+      </div>
+    </div>
     """
     return _page(job["title"], body, session)
 
@@ -637,25 +592,26 @@ def _decision_forms(
             field_errors=field_errors or {},
             compact=compact,
             open_details=True,
+            id_prefix=job["id"],
         )
         accept = (
             f"<form class='accept-form' method='post' action='/jobs/{job_id}/accept'>"
             f"<input type='hidden' name='csrf' value='{csrf}'>"
             f"<input type='hidden' name='next' value='{next_value}'>"
             f"{error_html}{form_fields}"
-            "<button type='submit'>Accept</button></form>"
+            f"<button class='pui-btn pui-solid pui-success' type='submit'>{icon('check')} Accept</button></form>"
         )
     else:
         accept = (
             f"<form class='inline' method='post' action='/jobs/{job_id}/accept'>"
             f"<input type='hidden' name='csrf' value='{csrf}'>"
             f"<input type='hidden' name='next' value='{next_value}'>"
-            "<button type='submit'>Accept</button></form>"
+            f"<button class='pui-btn pui-solid pui-success' type='submit'>{icon('check')} Accept</button></form>"
         )
     reject = (
         f"<form class='reject-form inline' method='post' action='/jobs/{job_id}/reject'>"
         f"<input type='hidden' name='csrf' value='{csrf}'>"
-        "<button class='danger' type='submit'>Reject</button></form>"
+        f"<button class='pui-btn pui-outline pui-error danger' type='submit'>{icon('x')} Reject</button></form>"
     )
     if fields:
         return f"<div class='actions application-actions'>{accept}{reject}</div>"
@@ -690,8 +646,17 @@ def _render_application_fields(
     field_errors: dict[str, str],
     compact: bool,
     open_details: bool,
+    id_prefix: str,
 ) -> str:
-    rendered = "".join(_render_application_field(field, values.get(field["key"]), field_errors.get(field["key"], "")) for field in fields)
+    rendered = "".join(
+        _render_application_field(
+            field,
+            values.get(field["key"]),
+            field_errors.get(field["key"], ""),
+            id_prefix=id_prefix,
+        )
+        for field in fields
+    )
     if compact:
         open_attr = " open" if open_details else ""
         return (
@@ -701,7 +666,7 @@ def _render_application_fields(
     return f"<div class='application-fields'>{rendered}</div>"
 
 
-def _render_application_field(field: dict[str, Any], value: Any, error: str) -> str:
+def _render_application_field(field: dict[str, Any], value: Any, error: str, *, id_prefix: str) -> str:
     key = html.escape(str(field.get("key") or ""), quote=True)
     label = html.escape(str(field.get("label") or field.get("key") or ""))
     field_type = field.get("type") or "text"
@@ -709,20 +674,23 @@ def _render_application_field(field: dict[str, Any], value: Any, error: str) -> 
     required_mark = " *" if required else ""
     help_text = field.get("help_text") or ""
     placeholder = html.escape(str(field.get("placeholder") or ""), quote=True)
-    help_html = f"<div class='help'>{html.escape(str(help_text))}</div>" if help_text else ""
-    error_html = f"<div class='field-error'>{html.escape(error)}</div>" if error else ""
+    help_html = f"<small>{html.escape(str(help_text))}</small>" if help_text else ""
+    error_html = f"<small class='field-error'>{html.escape(error)}</small>" if error else ""
     name = f"field_{key}"
+    field_id = html.escape(f"{id_prefix}_{name}", quote=True)
+    invalid = " aria-invalid='true'" if error else ""
     if field_type == "checkbox":
         checked_attr = " checked" if _checkbox_checked(value) else ""
         return (
-            f"<div class='field checkbox'><input type='checkbox' id='{name}' name='{name}' value='true'{checked_attr}>"
-            f"<label for='{name}'>{label}{required_mark}</label></div>{help_html}{error_html}"
+            f"<label class='pui-field-group field checkbox'>"
+            f"<input type='checkbox' id='{field_id}' name='{name}' value='true'{checked_attr}{invalid}>"
+            f"<span>{label}{required_mark}</span></label>{help_html}{error_html}"
         )
     current = "" if value in (None, False) else str(value)
     escaped_value = html.escape(current, quote=True)
     if field_type == "textarea":
         control = (
-            f"<textarea id='{name}' name='{name}' placeholder='{placeholder}'>"
+            f"<textarea class='pui-input' id='{field_id}' name='{name}' placeholder='{placeholder}'{invalid}>"
             f"{html.escape(current)}</textarea>"
         )
     elif field_type == "select":
@@ -732,16 +700,16 @@ def _render_application_field(field: dict[str, Any], value: Any, error: str) -> 
             options.append(
                 f"<option value='{html.escape(str(option), quote=True)}'{selected}>{html.escape(str(option))}</option>"
             )
-        control = f"<select id='{name}' name='{name}'>{''.join(options)}</select>"
+        control = f"<select class='pui-input' id='{field_id}' name='{name}'{invalid}>{''.join(options)}</select>"
     else:
         input_type = field_type if field_type in {"number", "url"} else "text"
         control = (
-            f"<input type='{input_type}' id='{name}' name='{name}' value='{escaped_value}' "
-            f"placeholder='{placeholder}'>"
+            f"<input class='pui-input' type='{input_type}' id='{field_id}' name='{name}' value='{escaped_value}' "
+            f"placeholder='{placeholder}'{invalid}>"
         )
     return (
-        f"<div class='field'><label for='{name}'>{label}{required_mark}</label>"
-        f"{control}{help_html}{error_html}</div>"
+        f"<label class='pui-field-group field'><span>{label}{required_mark}</span>"
+        f"{control}{help_html}{error_html}</label>"
     )
 
 
@@ -771,7 +739,7 @@ def _saved_application_fields(job: dict[str, Any]) -> str:
         elif field.get("type") == "url" and isinstance(value, str) and is_http_url(value):
             body = (
                 f"<a class='card-link' href='{html.escape(value, quote=True)}' rel='noopener noreferrer'>"
-                f"{html.escape(value)}</a>"
+                f"{icon('external-link')} {html.escape(value)}</a>"
             )
         else:
             body = html.escape("" if value in (None,) else str(value))
@@ -798,6 +766,7 @@ def _edit_application_fields_form(
         field_errors=field_errors or {},
         compact=False,
         open_details=True,
+        id_prefix=f"{job['id']}-edit",
     )
     open_attr = " open" if open_form else ""
     return (
@@ -805,7 +774,8 @@ def _edit_application_fields_form(
         f"<form class='fields-form' method='post' action='/jobs/{job_id}/fields'>"
         f"<input type='hidden' name='csrf' value='{csrf}'>"
         f"<input type='hidden' name='next' value='/jobs/{job_id}'>"
-        f"{error_html}{form_fields}<button type='submit'>Save answers</button></form></details>"
+        f"{error_html}{form_fields}"
+        f"<button class='pui-btn pui-solid pui-theme' type='submit'>Save answers</button></form></details>"
     )
 
 
@@ -824,7 +794,7 @@ def _safe_link(url: str | None, label: str) -> str:
     if url and is_http_url(url):
         return (
             f"<div class='wrap'><a class='card-link' href='{html.escape(url, quote=True)}' "
-            f"rel='noopener noreferrer'>{html.escape(label)}</a></div>"
+            f"rel='noopener noreferrer'>{icon('external-link')} {html.escape(label)}</a></div>"
         )
     if url:
         return f"<div class='meta wrap'>{html.escape(url)}</div>"
@@ -837,21 +807,28 @@ def _page(title: str, body: str, session: dict[str, Any] | None) -> str:
         csrf = html.escape(session["csrf"], quote=True)
         nav = f"""
         <nav>
-          <a href="/">Board</a>
-          <a href="/calendar">Calendar</a>
+          <a class="pui-btn pui-outline pui-surface" href="/">{icon("layout-dashboard")} Board</a>
+          <a class="pui-btn pui-outline pui-surface" href="/calendar">{icon("calendar")} Calendar</a>
           <form method="post" action="/logout">
             <input type="hidden" name="csrf" value="{csrf}">
-            <button class="secondary" type="submit">Log out</button>
+            <button class="pui-btn pui-soft pui-muted secondary" type="submit">{icon("log-out")} Log out</button>
           </form>
         </nav>
         """
-    header = f"<header><h1>Jobs</h1>{nav}</header>"
+    header = (
+        "<header class='site-header'>"
+        f"<a class='brand' href='/'><span class='brand-mark'>{icon('briefcase', 18)}</span><h1>Jobs</h1></a>"
+        f"{nav}</header>"
+    )
     return _document(title, header + f"<main>{body}</main>")
 
 
 def _document(title: str, body: str) -> str:
     return (
-        "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
+        "<!doctype html><html lang='en' data-pui-mode='light'><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width, initial-scale=1'>"
-        f"<title>{html.escape(title)}</title><style>{CSS}</style></head><body>{body}</body></html>"
+        f"<title>{html.escape(title)}</title>"
+        "<link rel='stylesheet' href='/static/perfectui.css'>"
+        "<link rel='stylesheet' href='/static/app.css'>"
+        f"</head><body>{body}</body></html>"
     )
