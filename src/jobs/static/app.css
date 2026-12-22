@@ -446,13 +446,13 @@ details.rejected summary {
 .onboarding-step.is-done { background: #f7fbf8; }
 .onboarding-step.is-upcoming { opacity: 0.92; }
 .onboarding-step-head {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
-  flex-wrap: wrap;
   margin-bottom: 10px;
 }
-.onboarding-step-head .title { margin: 0; flex: 1 1 auto; }
+.onboarding-step-head .title { margin: 0; min-width: 0; }
 .onboarding-step-num {
   width: 32px;
   height: 32px;
@@ -499,6 +499,11 @@ details.rejected summary {
   font-weight: 700;
 }
 .onboarding-config dd { margin: 0; }
+.onboarding-config code {
+  white-space: normal;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
 .onboarding-snippet-label { margin-bottom: 6px; }
 .onboarding-snippet {
   margin: 0;
@@ -724,9 +729,15 @@ table.month td.today { outline: 2px solid var(--indigo); outline-offset: -2px; }
   .empty-column { white-space: normal; }
   .proposed-page { max-width: 100%; }
   .onboarding-page { max-width: 100%; }
+  .onboarding-step { padding: 1rem; }
   .onboarding-step .button,
   .onboarding-step .button.is-primary { width: 100%; }
-  .onboarding-snippet { font-size: 0.8rem; }
+  .onboarding-snippet { font-size: 0.68rem; padding: 8px 10px; }
+  .onboarding-snippet code {
+    white-space: pre;
+    overflow-wrap: normal;
+    word-break: normal;
+  }
   .review-card .card-content { padding: 16px; }
   .review-card .actions { flex-direction: column; }
   .actions { flex-direction: column; }
