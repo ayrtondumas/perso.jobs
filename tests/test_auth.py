@@ -3,7 +3,14 @@ from urllib.parse import parse_qs, urlparse
 from jobs.crypto import COOKIE_NAME, OAUTH_COOKIE, read_oauth_state
 from jobs.handler import handler
 from jobs.oauth import pkce_challenge
-from jobs.secrets import SESSION_SECRET_PARAM, clear_cache
+from jobs.secrets import (
+    GOOGLE_CLIENT_ID_PARAM,
+    GOOGLE_CLIENT_SECRET_PARAM,
+    OWNER_EMAIL_PARAM,
+    SESSION_SECRET_PARAM,
+    USER_SECRET_PARAM,
+    clear_cache,
+)
 from jobs.store import get_store
 from conftest import (
     GOOGLE_MOCK,
@@ -15,6 +22,14 @@ from conftest import (
     cookie_value,
     login,
 )
+
+
+def test_google_oauth_ssm_parameter_paths():
+    assert GOOGLE_CLIENT_ID_PARAM == "/jobs/auth/google/client"
+    assert GOOGLE_CLIENT_SECRET_PARAM == "/jobs/auth/google/secret"
+    assert SESSION_SECRET_PARAM == "/jobs/session-secret"
+    assert USER_SECRET_PARAM == "/jobs/user-secret"
+    assert OWNER_EMAIL_PARAM == "/jobs/owner-email"
 
 
 def test_google_start_sets_pkce_state_and_nonce(make_event):

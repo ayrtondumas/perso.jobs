@@ -1,7 +1,7 @@
 import os
 
-GOOGLE_CLIENT_ID_PARAM = "/jobs/google-client-id"
-GOOGLE_CLIENT_SECRET_PARAM = "/jobs/google-client-secret"
+GOOGLE_CLIENT_ID_PARAM = "/jobs/auth/google/client"
+GOOGLE_CLIENT_SECRET_PARAM = "/jobs/auth/google/secret"
 SESSION_SECRET_PARAM = "/jobs/session-secret"
 USER_SECRET_PARAM = "/jobs/user-secret"
 OWNER_EMAIL_PARAM = "/jobs/owner-email"

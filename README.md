@@ -14,8 +14,8 @@ The website UI uses Bulma `bulma@1.0.4` (MIT, https://bulma.io), vendored as `sr
 
 The Lambda reads these SSM parameters in `eu-north-1` at runtime:
 
-- `/jobs/google-client-id`
-- `/jobs/google-client-secret`
+- `/jobs/auth/google/client`
+- `/jobs/auth/google/secret`
 - `/jobs/session-secret` (falls back to `/jobs/user-secret` if unset)
 - `/jobs/owner-email` (optional; first matching verified Google login migrates legacy single-user data)
 
