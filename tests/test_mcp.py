@@ -50,6 +50,8 @@ def test_mcp_initialize_and_lists_tools(make_event):
     }
     assert "accept_job" not in names
     assert "reject_job" not in names
+    assert "delete_job" not in names
+    assert "delete" not in names
     tools = {tool["name"]: tool for tool in listed["result"]["tools"]}
     assert "prefill" in tools["post_job"]["description"]
     assert "default" in tools["post_job"]["description"]

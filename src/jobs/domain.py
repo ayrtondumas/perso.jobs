@@ -74,6 +74,7 @@ MAX_TEXT = 4000
 MAX_SHORT = 500
 DEFAULT_LIMIT = 20
 MAX_LIMIT = 100
+TRANSACT_WRITE_LIMIT = 100
 MAX_REQUIRED_FIELDS = 40
 MAX_FIELD_OPTIONS = 40
 FIELD_TYPES = ("text", "textarea", "number", "url", "select", "checkbox")
@@ -781,6 +782,91 @@ def get_job(job_id: Any) -> dict[str, Any]:
     result["history"] = history
     result["meetings"] = meetings
     return result
+
+
+def delete_job(user_id: str, job_id: Any) -> bool:
+    if not isinstance(user_id, str) or not user_id:
+        return False
+    try:
+        job_id = _require_text(job_id, "job_id", limit=64)
+    except AppError:
+        return False
+    pk = tenant_pk(user_id)
+    store = get_store()
+    job = store.get_item(pk, job_sk(job_id))
+    if not job or job.get("id") != job_id:
+        return False
+    related, final = _job_delete_keys(store, pk, job)
+    _delete_keys(store, pk, related)
+    _delete_keys(store, pk, final)
+    return True
+
+
+def _job_delete_keys(store: Any, pk: str, job: dict[str, Any]) -> tuple[list[str], list[str]]:
+    job_id = job["id"]
+    created_at = job.get("created_at") or ""
+    related: list[str] = []
+    seen: set[str] = set()
+
+    def add(sk: str | None) -> None:
+        if not sk or sk in seen:
+            return
+        seen.add(sk)
+        related.append(sk)
+
+    if created_at:
+        add(jobs_index_sk(created_at, job_id))
+        status = job.get("status") or ""
+        if status:
+            add(status_index_sk(status, created_at, job_id))
+    for item in store.query_all(pk, sk_begins=jobs_index_prefix()):
+        if item.get("id") == job_id:
+            add(item.get("sk"))
+    for status in STATUSES:
+        for item in store.query_all(pk, sk_begins=status_index_prefix(status)):
+            if item.get("id") == job_id:
+                add(item.get("sk"))
+    for item in store.query_all(pk, sk_begins=history_prefix(job_id)):
+        add(item.get("sk"))
+    meetings = store.query_all(pk, sk_begins=meeting_prefix(job_id))
+    meeting_ids = set()
+    for meeting in meetings:
+        add(meeting.get("sk"))
+        meeting_id = meeting.get("id")
+        if isinstance(meeting_id, str) and meeting_id:
+            meeting_ids.add(meeting_id)
+            start = meeting.get("start") or ""
+            if start:
+                add(meetings_index_sk(start, meeting_id))
+            event_key = meeting.get("event_sk")
+            if isinstance(event_key, str) and event_key:
+                add(event_key)
+            elif start:
+                add(event_sk(start[:10], start, meeting_id))
+    for item in store.query_all(pk, sk_begins=meetings_index_prefix()):
+        if item.get("job_id") == job_id or item.get("id") in meeting_ids:
+            add(item.get("sk"))
+    for item in store.query_all(pk, sk_begins=events_prefix()):
+        if item.get("job_id") == job_id:
+            add(item.get("sk"))
+
+    final: list[str] = []
+    normalized = job.get("normalized_url") or ""
+    if isinstance(normalized, str) and normalized:
+        lock = store.get_item(pk, url_sk(normalized))
+        if lock and lock.get("job_id") == job_id:
+            final.append(url_sk(normalized))
+    final.append(job_sk(job_id))
+    return related, final
+
+
+def _delete_keys(store: Any, pk: str, keys: list[str]) -> None:
+    unique = [sk for sk in keys if sk]
+    if not unique:
+        return
+    for index in range(0, len(unique), TRANSACT_WRITE_LIMIT):
+        chunk = unique[index : index + TRANSACT_WRITE_LIMIT]
+        store.transact_write([{"delete": {"pk": pk, "sk": sk}} for sk in chunk])
 
 
 def _store_required_fields(job: dict[str, Any], required_fields: list[dict[str, Any]], actor: str) -> dict[str, Any]:
