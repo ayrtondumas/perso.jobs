@@ -27,10 +27,10 @@ You build and maintain the backend, MCP server and website for a job-search trac
 
 One Lambda behind the API, one DynamoDB table, two separate ways in:
 
-1. `/mcp`: MCP server (Streamable HTTP) for the ops bot. Bearer token in `/jobs/ops-token`.
-2. `/`: private website for the user. Separate login secret in `/jobs/user-secret`, secure HttpOnly session cookie, CSRF protection on changes.
+1. `/mcp`: MCP server (Streamable HTTP). Each signed-in user creates a personal Bearer token on the website. Tokens are stored as SHA-256 hashes and scoped to that user.
+2. `/`: website for any Google account with a verified email. Google OAuth 2.0 / OIDC with PKCE, secure HttpOnly session cookie, CSRF protection on changes.
 
-The ops token must not work on the website, and the MCP must have no way to accept or reject a job. Only the user does that, on the website.
+An MCP token must not work on the website, and the MCP must have no way to accept or reject a job. Only the signed-in user does that, on the website. Jobs, meetings, history and URL deduplication are partitioned by Google `sub` (`USER#<user_id>`).
 
 ### Job statuses
 
@@ -40,7 +40,7 @@ The ops token must not work on the website, and the MCP must have no way to acce
 - `waiting_confirmation`, `waiting_hr`, `waiting_interview`, `waiting_decision`: `waiting_on` says who or what
 - `offer`, `declined`, `closed`: finished
 
-The server enforces this: the ops bot can only move a job that the user has accepted, except `post_job` with `already_applied: true`, which logs an already-submitted application directly as `applied`.
+The server enforces this: MCP can only move a job that the user has accepted, except `post_job` with `already_applied: true`, which logs an already-submitted application directly as `applied`.
 
 ### MCP tools
 

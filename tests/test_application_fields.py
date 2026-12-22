@@ -7,7 +7,8 @@ from jobs.crypto import COOKIE_NAME
 from jobs.domain import AppError, FieldValidationError, decide_job, post_job, update_status
 from jobs.handler import handler
 from jobs.store import get_store
-from conftest import OPS_TOKEN, login, mcp_call, mcp_tool
+from conftest import MCP_TOKEN, TEST_USER_ID, login, mcp_call, mcp_tool
+from jobs.keys import job_sk, tenant_pk
 
 
 REQUIRED_FIELDS = [
@@ -103,7 +104,7 @@ def test_post_job_without_required_fields_stays_backwards_compatible(make_event)
         {"title": "Plain Role", "company": "Co", "url": "https://jobs.example.com/plain"},
     )
     store = get_store()
-    meta = store.get_item(f"JOB#{parsed['id']}", "META")
+    meta = store.get_item(tenant_pk(TEST_USER_ID), job_sk(parsed["id"]))
     meta.pop("required_fields", None)
     meta.pop("application_fields", None)
     store.put_item(meta)
@@ -486,7 +487,7 @@ def test_csrf_still_required_on_accept_reject_and_field_updates(make_event):
         make_event(
             "POST",
             f"/jobs/{job['id']}/accept",
-            headers={"authorization": f"Bearer {OPS_TOKEN}"},
+            headers={"authorization": f"Bearer {MCP_TOKEN}"},
             body=urlencode({"csrf": "x"}),
         ),
         None,
@@ -587,7 +588,7 @@ def test_set_required_fields_keeps_application_fields_on_proposed_jobs(make_even
         },
     )[2]
     store = get_store()
-    meta = store.get_item(f"JOB#{job['id']}", "META")
+    meta = store.get_item(tenant_pk(TEST_USER_ID), job_sk(job["id"]))
     meta["application_fields"] = {"cover_letter": "User draft"}
     store.put_item(meta)
     updated = mcp_tool(
@@ -630,7 +631,7 @@ def test_post_job_updates_required_fields_on_existing_proposed_job(make_event):
         },
     )[2]
     store = get_store()
-    meta = store.get_item(f"JOB#{first['id']}", "META")
+    meta = store.get_item(tenant_pk(TEST_USER_ID), job_sk(first["id"]))
     meta["application_fields"] = {"cover_letter": "Keep me"}
     store.put_item(meta)
     second = mcp_tool(
@@ -689,7 +690,7 @@ def test_suggested_ui_labels_keep_proposed_mcp_status(make_event):
     detail = handler(make_event("GET", f"/jobs/{job['id']}", cookies=[f"{COOKIE_NAME}={session}"]), None)
     calendar = handler(make_event("GET", "/calendar", cookies=[f"{COOKIE_NAME}={session}"]), None)
     listed = mcp_tool(make_event, "list_jobs", {"status": "proposed"})[2]["jobs"][0]
-    stored = get_store().get_item(f"JOB#{job['id']}", "META")
+    stored = get_store().get_item(tenant_pk(TEST_USER_ID), job_sk(job["id"]))
     assert job["status"] == "proposed"
     assert listed["status"] == "proposed"
     assert stored["status"] == "proposed"

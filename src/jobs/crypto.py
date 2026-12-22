@@ -8,8 +8,9 @@ from typing import Any
 
 
 SESSION_TTL_SECONDS = 7 * 24 * 60 * 60
+OAUTH_TTL_SECONDS = 10 * 60
 COOKIE_NAME = "jobs_session"
-LOGIN_CSRF_COOKIE = "jobs_login_csrf"
+OAUTH_COOKIE = "jobs_oauth"
 
 
 def secrets_equal(provided: str | None, expected: str | None) -> bool:
@@ -27,6 +28,10 @@ def new_token(nbytes: int = 32) -> str:
     return secrets.token_urlsafe(nbytes)
 
 
+def sha256_hex(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
 def _b64encode(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
@@ -36,19 +41,13 @@ def _b64decode(value: str) -> bytes:
     return base64.urlsafe_b64decode(value + padding)
 
 
-def sign_session(secret: str, csrf: str, now: int | None = None) -> str:
-    issued = int(now if now is not None else time.time())
-    payload = {
-        "exp": issued + SESSION_TTL_SECONDS,
-        "csrf": csrf,
-        "n": new_token(16),
-    }
+def sign_payload(secret: str, payload: dict[str, Any]) -> str:
     body = _b64encode(json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8"))
     signature = hmac.new(secret.encode("utf-8"), body.encode("ascii"), hashlib.sha256).hexdigest()
     return f"{body}.{signature}"
 
 
-def read_session(secret: str, token: str | None, now: int | None = None) -> dict[str, Any] | None:
+def read_payload(secret: str, token: str | None, now: int | None = None) -> dict[str, Any] | None:
     if not token or "." not in token:
         return None
     body, signature = token.rsplit(".", 1)
@@ -62,12 +61,80 @@ def read_session(secret: str, token: str | None, now: int | None = None) -> dict
     if not isinstance(payload, dict):
         return None
     exp = payload.get("exp")
-    csrf = payload.get("csrf")
-    if not isinstance(exp, int) or not isinstance(csrf, str) or not csrf:
+    if not isinstance(exp, int):
         return None
     current = int(now if now is not None else time.time())
     if current >= exp:
         return None
+    return payload
+
+
+def sign_session(
+    secret: str,
+    *,
+    user_id: str,
+    email: str,
+    name: str,
+    csrf: str,
+    now: int | None = None,
+) -> str:
+    issued = int(now if now is not None else time.time())
+    payload = {
+        "exp": issued + SESSION_TTL_SECONDS,
+        "csrf": csrf,
+        "user_id": user_id,
+        "email": email,
+        "name": name,
+        "n": new_token(16),
+    }
+    return sign_payload(secret, payload)
+
+
+def read_session(secret: str, token: str | None, now: int | None = None) -> dict[str, Any] | None:
+    payload = read_payload(secret, token, now=now)
+    if payload is None:
+        return None
+    csrf = payload.get("csrf")
+    user_id = payload.get("user_id")
+    email = payload.get("email")
+    name = payload.get("name")
+    if not isinstance(csrf, str) or not csrf:
+        return None
+    if not isinstance(user_id, str) or not user_id:
+        return None
+    if not isinstance(email, str) or not email:
+        return None
+    if not isinstance(name, str):
+        return None
+    return payload
+
+
+def sign_oauth_state(
+    secret: str,
+    *,
+    state: str,
+    nonce: str,
+    code_verifier: str,
+    now: int | None = None,
+) -> str:
+    issued = int(now if now is not None else time.time())
+    payload = {
+        "exp": issued + OAUTH_TTL_SECONDS,
+        "state": state,
+        "nonce": nonce,
+        "code_verifier": code_verifier,
+    }
+    return sign_payload(secret, payload)
+
+
+def read_oauth_state(secret: str, token: str | None, now: int | None = None) -> dict[str, Any] | None:
+    payload = read_payload(secret, token, now=now)
+    if payload is None:
+        return None
+    for key in ("state", "nonce", "code_verifier"):
+        value = payload.get(key)
+        if not isinstance(value, str) or not value:
+            return None
     return payload
 
 

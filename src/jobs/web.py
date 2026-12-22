@@ -3,15 +3,26 @@ import html
 from typing import Any
 from urllib.parse import quote
 
+from jobs.accounts import (
+    TokenError,
+    create_mcp_token,
+    list_mcp_tokens,
+    maybe_migrate_owner,
+    revoke_mcp_token,
+    upsert_profile,
+)
 from jobs.crypto import (
     COOKIE_NAME,
-    LOGIN_CSRF_COOKIE,
+    OAUTH_COOKIE,
+    OAUTH_TTL_SECONDS,
     SESSION_TTL_SECONDS,
     clear_cookie_header,
     cookie_header,
     new_token,
+    read_oauth_state,
     read_session,
     secrets_equal,
+    sign_oauth_state,
     sign_session,
 )
 from jobs.domain import (
@@ -26,9 +37,25 @@ from jobs.domain import (
 )
 from jobs.http import cookies_of, form_of, html_response, query_of, redirect
 from jobs.icons import icon
-from jobs.secrets import user_secret
+from jobs.oauth import (
+    OAuthError,
+    authorization_url,
+    exchange_code,
+    identity_from_tokens,
+    new_pkce_verifier,
+    public_base_url,
+)
+from jobs.secrets import SecretNotFound, session_secret
 from jobs.static_assets import handle_static
+from jobs.tenant import reset_user_id, set_user_id
 from jobs.urls import is_http_url
+
+LOGIN_ERRORS = {
+    "cancelled": "Google sign-in was cancelled.",
+    "signin_failed": "Google sign-in failed. Please try again.",
+    "unverified_email": "Google sign-in requires a verified email address.",
+    "invalid_state": "Google sign-in expired or was invalid. Please try again.",
+}
 
 STATUS_LABELS = {
     "proposed": "Suggested",
@@ -84,9 +111,15 @@ def handle_web(event: dict[str, Any], method: str, path: str) -> dict[str, Any]:
     if path == "/static" or path.startswith("/static/"):
         return handle_static(method, path)
     if path == "/login" and method == "GET":
-        return _login_page()
-    if path == "/login" and method == "POST":
-        return _login_submit(event)
+        session = _session(event)
+        if session:
+            return redirect("/")
+        error_code = query_of(event).get("error") or ""
+        return _login_page(LOGIN_ERRORS.get(error_code, ""))
+    if path == "/auth/google/start" and method == "GET":
+        return _google_start(event)
+    if path == "/auth/google/callback" and method == "GET":
+        return _google_callback(event)
     session = _session(event)
     if path == "/logout" and method == "POST":
         if not session:
@@ -98,6 +131,14 @@ def handle_web(event: dict[str, Any], method: str, path: str) -> dict[str, Any]:
         if method == "GET":
             return redirect("/login")
         return html_response(401, _page("Sign in required", "<p>Sign in required.</p>", session=None))
+    token = set_user_id(session["user_id"])
+    try:
+        return _authenticated(event, method, path, session)
+    finally:
+        reset_user_id(token)
+
+
+def _authenticated(event: dict[str, Any], method: str, path: str, session: dict[str, Any]) -> dict[str, Any]:
     if path == "/" and method == "GET":
         return html_response(200, _board_page(session))
     if path == "/suggested" and method == "GET":
@@ -112,6 +153,12 @@ def handle_web(event: dict[str, Any], method: str, path: str) -> dict[str, Any]:
                 exc.status,
                 _page("Calendar", f"<p class='error'>{html.escape(exc.message)}</p>", session, active="calendar"),
             )
+    if path == "/tokens" and method == "GET":
+        return html_response(200, _tokens_page(session))
+    if path == "/tokens" and method == "POST":
+        return _tokens_create(event, session)
+    if path.startswith("/tokens/") and method == "POST":
+        return _tokens_revoke(event, session, path)
     if path.startswith("/jobs/") and method == "GET":
         job_id = path.split("/", 2)[2]
         if "/" in job_id:
@@ -128,15 +175,18 @@ def handle_web(event: dict[str, Any], method: str, path: str) -> dict[str, Any]:
 
 def _session(event: dict[str, Any]) -> dict[str, Any] | None:
     token = cookies_of(event).get(COOKIE_NAME)
-    return read_session(user_secret(), token)
+    try:
+        secret = session_secret()
+    except Exception:
+        return None
+    return read_session(secret, token)
 
 
 def _csrf_ok(session: dict[str, Any], provided: str | None) -> bool:
     return secrets_equal(provided, session.get("csrf"))
 
 
-def _login_page(error: str = "", csrf: str | None = None) -> dict[str, Any]:
-    token = csrf or new_token()
+def _login_page(error: str = "") -> dict[str, Any]:
     body = f"""
     <div class="login-shell">
       <div class="box login">
@@ -144,38 +194,176 @@ def _login_page(error: str = "", csrf: str | None = None) -> dict[str, Any]:
           <span class="brand-mark">{icon("briefcase", 18)}</span>
           <h1 class="title is-4">Jobs Tracker</h1>
         </div>
-        <p class="muted">Private job-search tracker</p>
+        <p class="muted">Sign in with Google to open your job-search tracker.</p>
         {"<p class='error'>" + html.escape(error) + "</p>" if error else ""}
-        <form method="post" action="/login">
-          <input type="hidden" name="csrf" value="{html.escape(token, quote=True)}">
-          <div class="field">
-            <label class="label" for="login-secret">Login secret</label>
-            <div class="control">
-              <input class="input" id="login-secret" type="password" name="secret" autocomplete="current-password" required>
-            </div>
-          </div>
-          <button class="button is-link is-fullwidth" type="submit">{icon("lock")} Sign in</button>
-        </form>
+        <p class="login-action">
+          <a class="button is-link is-fullwidth" href="/auth/google/start">{icon("lock")} Sign in with Google</a>
+        </p>
       </div>
     </div>
     """
+    return html_response(200 if not error else 401, _document("Sign in", body))
+
+
+def _google_start(event: dict[str, Any]) -> dict[str, Any]:
+    try:
+        secret = session_secret()
+        state = new_token(24)
+        nonce = new_token(24)
+        verifier = new_pkce_verifier()
+        location = authorization_url(event=event, state=state, nonce=nonce, code_verifier=verifier)
+    except (SecretNotFound, OAuthError, Exception):
+        return redirect("/login?error=signin_failed")
+    cookie = cookie_header(
+        OAUTH_COOKIE,
+        sign_oauth_state(secret, state=state, nonce=nonce, code_verifier=verifier),
+        max_age=OAUTH_TTL_SECONDS,
+    )
+    return redirect(location, cookies=[cookie])
+
+
+def _google_callback(event: dict[str, Any]) -> dict[str, Any]:
+    query = query_of(event)
+    clear_oauth = clear_cookie_header(OAUTH_COOKIE)
+    if query.get("error"):
+        code = "cancelled" if query.get("error") == "access_denied" else "signin_failed"
+        return redirect(f"/login?error={code}", cookies=[clear_oauth])
+    try:
+        secret = session_secret()
+    except Exception:
+        return redirect("/login?error=signin_failed", cookies=[clear_oauth])
+    stored = read_oauth_state(secret, cookies_of(event).get(OAUTH_COOKIE))
+    state = query.get("state") or ""
+    code = query.get("code") or ""
+    if not stored or not code or not secrets_equal(state, stored.get("state")):
+        return redirect("/login?error=invalid_state", cookies=[clear_oauth])
+    try:
+        tokens = exchange_code(event=event, code=code, code_verifier=stored["code_verifier"])
+        identity = identity_from_tokens(tokens, stored["nonce"])
+        upsert_profile(user_id=identity["user_id"], email=identity["email"], name=identity["name"])
+        maybe_migrate_owner(
+            user_id=identity["user_id"],
+            email=identity["email"],
+            email_verified=True,
+        )
+    except OAuthError as exc:
+        error = exc.code if exc.code in LOGIN_ERRORS else "signin_failed"
+        return redirect(f"/login?error={error}", cookies=[clear_oauth])
+    except Exception:
+        return redirect("/login?error=signin_failed", cookies=[clear_oauth])
+    csrf = new_token()
+    session_cookie = cookie_header(
+        COOKIE_NAME,
+        sign_session(
+            secret,
+            user_id=identity["user_id"],
+            email=identity["email"],
+            name=identity["name"],
+            csrf=csrf,
+        ),
+        max_age=SESSION_TTL_SECONDS,
+    )
+    return redirect("/", cookies=[session_cookie, clear_oauth])
+
+
+def _tokens_page(
+    session: dict[str, Any],
+    *,
+    created: dict[str, Any] | None = None,
+    error: str = "",
+    mcp_url: str = "",
+) -> str:
+    tokens = list_mcp_tokens(session["user_id"])
+    csrf = html.escape(session["csrf"], quote=True)
+    created_html = ""
+    if created:
+        endpoint = html.escape(mcp_url, quote=True)
+        raw = html.escape(created["token"])
+        created_html = f"""
+        <div class="notification is-link is-light token-created">
+          <p><strong>Copy this token now.</strong> It is shown only once.</p>
+          <p class="wrap"><code>{raw}</code></p>
+          <p class="muted">MCP endpoint: <code>{endpoint}</code></p>
+        </div>
+        """
+    rows = []
+    for item in tokens:
+        status = item.get("status") or "active"
+        revoke = ""
+        if status == "active":
+            token_id = html.escape(item["token_id"], quote=True)
+            revoke = (
+                f"<form method='post' action='/tokens/{token_id}/revoke'>"
+                f"<input type='hidden' name='csrf' value='{csrf}'>"
+                f"<button class='button is-danger is-outlined' type='submit'>Revoke</button></form>"
+            )
+        rows.append(
+            "<tr>"
+            f"<td>{html.escape(item.get('label') or '')}</td>"
+            f"<td><code>{html.escape(item.get('prefix') or '')}</code></td>"
+            f"<td>{html.escape(_display_time(item.get('created_at')))}</td>"
+            f"<td>{html.escape(status)}</td>"
+            f"<td>{revoke}</td>"
+            "</tr>"
+        )
+    table = (
+        "<div class='token-table-wrap'><table class='table is-fullwidth token-table'>"
+        "<thead><tr><th>Label</th><th>Prefix</th><th>Created</th><th>Status</th><th></th></tr></thead>"
+        f"<tbody>{''.join(rows) or '<tr><td colspan=\"5\" class=\"muted\">No tokens yet.</td></tr>'}</tbody>"
+        "</table></div>"
+    )
+    error_html = f"<p class='error'>{html.escape(error)}</p>" if error else ""
+    body = f"""
+    <div class="tokens-page">
+      <h1 class="title is-4">MCP Tokens</h1>
+      <p class="muted page-lead">Create a personal Bearer token for the MCP server. Tokens work only on <code>/mcp</code> and only for your jobs.</p>
+      {created_html}
+      {error_html}
+      <form class="box token-create" method="post" action="/tokens">
+        <input type="hidden" name="csrf" value="{csrf}">
+        <div class="field">
+          <label class="label" for="token-label">Label</label>
+          <div class="control">
+            <input class="input" id="token-label" type="text" name="label" maxlength="80" required>
+          </div>
+        </div>
+        <button class="button is-link" type="submit">{icon("key")} Create token</button>
+      </form>
+      {table}
+    </div>
+    """
+    return _page("MCP Tokens", body, session, active="tokens")
+
+
+def _tokens_create(event: dict[str, Any], session: dict[str, Any]) -> dict[str, Any]:
+    form = form_of(event)
+    if not _csrf_ok(session, form.get("csrf")):
+        return html_response(403, _page("Forbidden", "<p>Invalid CSRF token.</p>", session, active="tokens"))
+    try:
+        created = create_mcp_token(session["user_id"], form.get("label") or "")
+    except TokenError as exc:
+        return html_response(
+            exc.status,
+            _tokens_page(session, error=exc.message, mcp_url=f"{public_base_url(event)}/mcp"),
+        )
     return html_response(
-        200 if not error else 401,
-        _document("Sign in", body),
-        cookies=[cookie_header(LOGIN_CSRF_COOKIE, token, max_age=3600)],
+        200,
+        _tokens_page(session, created=created, mcp_url=f"{public_base_url(event)}/mcp"),
     )
 
 
-def _login_submit(event: dict[str, Any]) -> dict[str, Any]:
+def _tokens_revoke(event: dict[str, Any], session: dict[str, Any], path: str) -> dict[str, Any]:
+    parts = path.strip("/").split("/")
+    if len(parts) != 3 or parts[0] != "tokens" or parts[2] != "revoke":
+        return html_response(404, _page("Not found", "<p>Not found.</p>", session, active="tokens"))
     form = form_of(event)
-    cookie_csrf = cookies_of(event).get(LOGIN_CSRF_COOKIE)
-    if not secrets_equal(form.get("csrf"), cookie_csrf):
-        return html_response(403, _document("Forbidden", "<div class='login'><p class='error'>Invalid CSRF token.</p></div>"))
-    if not secrets_equal(form.get("secret"), user_secret()):
-        return _login_page("Invalid login secret.", csrf=cookie_csrf)
-    csrf = new_token()
-    session_cookie = cookie_header(COOKIE_NAME, sign_session(user_secret(), csrf), max_age=SESSION_TTL_SECONDS)
-    return redirect("/", cookies=[session_cookie, clear_cookie_header(LOGIN_CSRF_COOKIE)])
+    if not _csrf_ok(session, form.get("csrf")):
+        return html_response(403, _page("Forbidden", "<p>Invalid CSRF token.</p>", session, active="tokens"))
+    try:
+        revoke_mcp_token(session["user_id"], parts[1])
+    except TokenError as exc:
+        return html_response(exc.status, _page("MCP Tokens", f"<p class='error'>{html.escape(exc.message)}</p>", session, active="tokens"))
+    return redirect("/tokens")
 
 
 def _job_post(event: dict[str, Any], session: dict[str, Any], path: str) -> dict[str, Any]:
@@ -984,18 +1172,25 @@ def _page(title: str, body: str, session: dict[str, Any] | None, active: str = "
         board_class = "button is-link is-selected" if active == "board" else "button"
         proposed_class = "button is-link is-selected" if active == "proposed" else "button"
         calendar_class = "button is-link is-selected" if active == "calendar" else "button"
+        tokens_class = "button is-link is-selected" if active == "tokens" else "button"
         count_class = "nav-count is-waiting" if proposed_count else "nav-count is-empty"
+        identity = session.get("name") or session.get("email") or ""
+        email = session.get("email") or ""
         nav = f"""
         <nav class="site-nav">
           <div class="nav-tabs buttons has-addons">
             <a class="{board_class}" href="/">{icon("layout-dashboard")}<span>Board</span></a>
             <a class="{proposed_class}" href="/suggested">{icon("inbox")}<span>Suggested</span><span class="{count_class}">{proposed_count}</span></a>
             <a class="{calendar_class}" href="/calendar">{icon("calendar")}<span>Calendar</span></a>
+            <a class="{tokens_class}" href="/tokens">{icon("key")}<span>MCP Tokens</span></a>
           </div>
-          <form method="post" action="/logout">
-            <input type="hidden" name="csrf" value="{csrf}">
-            <button class="button is-light" type="submit">{icon("log-out")}<span>Sign out</span></button>
-          </form>
+          <div class="nav-user">
+            <span class="nav-identity" title="{html.escape(email, quote=True)}">{icon("user")} {html.escape(identity)}</span>
+            <form method="post" action="/logout">
+              <input type="hidden" name="csrf" value="{csrf}">
+              <button class="button is-light" type="submit">{icon("log-out")}<span>Sign out</span></button>
+            </form>
+          </div>
         </nav>
         """
     header = (
