@@ -699,5 +699,6 @@ def test_suggested_ui_labels_keep_proposed_mcp_status(make_event):
     assert "Suggested" in detail["body"]
     assert "status: Suggested" in detail["body"]
     assert "Suggested" in calendar["body"]
-    assert "Suggested: Label Role" in calendar["body"]
+    assert "Label Role" not in calendar["body"]
+    assert "Suggested: Label Role" not in calendar["body"]
     assert "Proposed" not in calendar["body"]

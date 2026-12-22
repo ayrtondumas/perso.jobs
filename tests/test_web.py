@@ -1,7 +1,8 @@
 from urllib.parse import urlencode
 
 from jobs.crypto import COOKIE_NAME, LOGIN_CSRF_COOKIE
-from jobs.domain import add_meeting, decide_job, list_jobs, post_job, update_status
+from jobs.clock import isoformat
+from jobs.domain import add_meeting, decide_job, list_jobs, post_job, set_required_fields, update_status
 from jobs.handler import handler
 from jobs.store import get_store
 from conftest import OPS_TOKEN, USER_SECRET, cookie_value, login
@@ -392,6 +393,176 @@ def test_calendar_shows_meetings_applied_and_status_events(make_event):
     assert "waiting_interview" in current["body"]
     assert "event-applied" in current["body"]
     assert "Calendar Role" in current["body"]
+    assert "Suggested: Calendar Role" not in current["body"]
+    assert "Suggested: Calendar Role" not in body
+
+
+def test_calendar_excludes_suggested_and_rejected_jobs(make_event):
+    session = _session_cookie(make_event)
+    suggested = post_job(
+        {
+            "title": "Suggested Calendar Role",
+            "company": "Inbox Co",
+            "url": "https://jobs.example.com/suggested-cal",
+        }
+    )
+    set_required_fields(
+        {
+            "job_id": suggested["id"],
+            "required_fields": [{"key": "cover_note", "label": "Cover note", "type": "text"}],
+        }
+    )
+    add_meeting(
+        {
+            "job_id": suggested["id"],
+            "start": "2099-04-16T09:00:00Z",
+            "end": "2099-04-16T10:00:00Z",
+            "timezone": "Europe/Stockholm",
+            "title": "Suggested interview",
+        },
+        actor="ops",
+    )
+    rejected = post_job(
+        {
+            "title": "Rejected Calendar Role",
+            "company": "Skip Co",
+            "url": "https://jobs.example.com/rejected-cal",
+        }
+    )
+    decide_job(rejected["id"], "rejected", actor="user")
+    accepted = post_job(
+        {
+            "title": "Accepted Calendar Role",
+            "company": "Keep Co",
+            "url": "https://jobs.example.com/accepted-cal",
+        }
+    )
+    set_required_fields(
+        {
+            "job_id": accepted["id"],
+            "required_fields": [{"key": "start_window", "label": "Start window", "type": "text"}],
+        }
+    )
+    decide_job(
+        accepted["id"],
+        "accepted",
+        actor="user",
+        application_fields={"start_window": "Soon"},
+    )
+    applied = post_job(
+        {
+            "title": "Applied Calendar Role",
+            "company": "Apply Co",
+            "url": "https://jobs.example.com/applied-cal",
+        }
+    )
+    decide_job(applied["id"], "accepted", actor="user")
+    update_status({"job_id": applied["id"], "status": "applied", "note": "sent"}, actor="ops")
+    direct = post_job(
+        {
+            "title": "Direct Applied Calendar Role",
+            "company": "Mailbox Co",
+            "url": "https://jobs.example.com/direct-cal",
+            "already_applied": True,
+        }
+    )
+    promoted = post_job(
+        {
+            "title": "Promoted Calendar Role",
+            "company": "Promote Co",
+            "url": "https://jobs.example.com/promoted-cal",
+        }
+    )
+    promoted_applied = post_job(
+        {
+            "title": "Promoted Calendar Role",
+            "company": "Promote Co",
+            "url": "https://jobs.example.com/promoted-cal",
+            "already_applied": True,
+        }
+    )
+    later = post_job(
+        {
+            "title": "Interview Calendar Role",
+            "company": "Panel Co",
+            "url": "https://jobs.example.com/interview-cal",
+        }
+    )
+    decide_job(later["id"], "accepted", actor="user")
+    update_status({"job_id": later["id"], "status": "applied", "note": "sent"}, actor="ops")
+    update_status(
+        {"job_id": later["id"], "status": "waiting_interview", "waiting_on": "panel", "note": "booked"},
+        actor="ops",
+    )
+    add_meeting(
+        {
+            "job_id": later["id"],
+            "start": "2099-04-15T09:00:00Z",
+            "end": "2099-04-15T10:00:00Z",
+            "timezone": "Europe/Stockholm",
+            "title": "Accepted panel interview",
+            "link": "https://meet.example.com/accepted-panel",
+            "participants": ["Sam"],
+        },
+        actor="ops",
+    )
+    now = isoformat()
+    get_store().put_item(
+        {
+            "pk": "EVENTS",
+            "sk": f"{now[:10]}#{now}#required-fields-accepted",
+            "id": "required-fields-accepted",
+            "at": now,
+            "day": now[:10],
+            "type": "required_fields_updated",
+            "job_id": accepted["id"],
+            "job_title": accepted["title"],
+            "company": accepted["company"],
+            "title": "Required fields updated: Accepted Calendar Role",
+            "status": "proposed",
+        }
+    )
+    current = handler(make_event("GET", "/calendar", cookies=[f"{COOKIE_NAME}={session}"]), None)
+    month = handler(
+        make_event("GET", "/calendar", cookies=[f"{COOKIE_NAME}={session}"], query={"month": "2099-04"}),
+        None,
+    )
+    current_body = current["body"]
+    month_body = month["body"]
+    assert current["statusCode"] == 200
+    assert month["statusCode"] == 200
+    assert "Suggested Calendar Role" not in current_body
+    assert "Suggested Calendar Role" not in month_body
+    assert "Suggested: Suggested Calendar Role" not in current_body
+    assert "Suggested interview" not in current_body
+    assert "Suggested interview" not in month_body
+    assert "Rejected Calendar Role" not in current_body
+    assert "Rejected Calendar Role" not in month_body
+    assert "Rejected: Rejected Calendar Role" not in current_body
+    assert "Required fields updated: Accepted Calendar Role" not in current_body
+    assert "Suggested: Accepted Calendar Role" not in current_body
+    assert "Suggested: Applied Calendar Role" not in current_body
+    assert "Suggested: Promoted Calendar Role" not in current_body
+    assert "Suggested: Interview Calendar Role" not in current_body
+    assert "Accepted Calendar Role" in current_body
+    assert "Accepted: Accepted Calendar Role" in current_body
+    assert "Applied Calendar Role" in current_body
+    assert "Applied: Applied Calendar Role" in current_body
+    assert "Direct Applied Calendar Role" in current_body
+    assert "Applied: Direct Applied Calendar Role" in current_body
+    assert "Promoted Calendar Role" in current_body
+    assert "Applied: Promoted Calendar Role" in current_body
+    assert "Interview Calendar Role" in current_body
+    assert "Waiting interview: Interview Calendar Role" in current_body
+    assert "Accepted panel interview" in current_body
+    assert "Accepted panel interview" in month_body
+    assert "event-meeting" in month_body
+    assert "Upcoming agenda" in current_body
+    assert "Upcoming agenda" in month_body
+    assert direct["status"] == "applied"
+    assert promoted["status"] == "proposed"
+    assert promoted_applied["status"] == "applied"
+    assert promoted_applied["migrated"] is True
 
 
 def test_html_escapes_job_text_and_blocks_unsafe_links(make_event):

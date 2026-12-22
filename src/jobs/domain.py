@@ -51,6 +51,8 @@ CALENDAR_HISTORY_ACTIONS = {
     "rejected",
     "status_updated",
 }
+CALENDAR_HIDDEN_JOB_STATUSES = {"proposed", "rejected"}
+CALENDAR_HIDDEN_EVENT_TYPES = {"proposed", "rejected", "required_fields_updated"}
 MAX_TEXT = 4000
 MAX_SHORT = 500
 DEFAULT_LIMIT = 20
@@ -1140,6 +1142,17 @@ def _shift_month(year: int, month: int, delta: int) -> tuple[int, int]:
     return value // 12, value % 12 + 1
 
 
+def _calendar_job_statuses(store: Any) -> dict[str, str]:
+    return {item["id"]: item.get("status", "") for item in store.query_all("JOBS") if item.get("id")}
+
+
+def _calendar_event_visible(event: dict[str, Any], statuses: dict[str, str]) -> bool:
+    status = statuses.get(event.get("job_id"), "")
+    if not status or status in CALENDAR_HIDDEN_JOB_STATUSES:
+        return False
+    return event.get("type") not in CALENDAR_HIDDEN_EVENT_TYPES
+
+
 def calendar_view(month: str | None = None) -> dict[str, Any]:
     year, month_number, label = _parse_month(month)
     prefixes = []
@@ -1148,11 +1161,22 @@ def calendar_view(month: str | None = None) -> dict[str, Any]:
         prefixes.append(f"{y:04d}-{m:02d}")
     events: list[dict[str, Any]] = []
     store = get_store()
+    statuses = _calendar_job_statuses(store)
     for prefix in prefixes:
-        events.extend(store.query_all("EVENTS", sk_begins=prefix))
+        events.extend(
+            item
+            for item in store.query_all("EVENTS", sk_begins=prefix)
+            if _calendar_event_visible(item, statuses)
+        )
     events.sort(key=lambda item: (item.get("at", ""), item.get("id", "")))
     now = clock.isoformat()
-    agenda = [item for item in store.query_all("EVENTS") if item.get("at", "") >= now and item.get("type") != "meeting_cancelled"]
+    agenda = [
+        item
+        for item in store.query_all("EVENTS")
+        if item.get("at", "") >= now
+        and item.get("type") != "meeting_cancelled"
+        and _calendar_event_visible(item, statuses)
+    ]
     agenda.sort(key=lambda item: item.get("at", ""))
     prev_year, prev_month = _shift_month(year, month_number, -1)
     next_year, next_month = _shift_month(year, month_number, 1)
