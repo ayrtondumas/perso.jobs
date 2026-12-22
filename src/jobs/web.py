@@ -77,6 +77,7 @@ STATUS_TONE = {
 }
 
 FINISHED_STATUSES = {"rejected", "declined", "closed"}
+KANBAN_COLUMNS = tuple(status for status in BOARD_COLUMNS if status != "proposed")
 
 
 def handle_web(event: dict[str, Any], method: str, path: str) -> dict[str, Any]:
@@ -99,6 +100,8 @@ def handle_web(event: dict[str, Any], method: str, path: str) -> dict[str, Any]:
         return html_response(401, _page("Sign in required", "<p>Sign in required.</p>", session=None))
     if path == "/" and method == "GET":
         return html_response(200, _board_page(session))
+    if path == "/proposed" and method == "GET":
+        return html_response(200, _proposed_page(session))
     if path == "/calendar" and method == "GET":
         try:
             return html_response(200, _calendar_page(session, query_of(event).get("month")))
@@ -199,6 +202,8 @@ def _job_post(event: dict[str, Any], session: dict[str, Any], path: str) -> dict
         return _render_job_form_error(session, job_id, return_to, exc, submitted, editing=False)
     except AppError as exc:
         return html_response(exc.status, _page("Job", f"<p class='error'>{html.escape(exc.message)}</p>", session))
+    if return_to == "/proposed":
+        return redirect("/proposed")
     return redirect("/")
 
 
@@ -213,6 +218,8 @@ def _application_fields_from_form(form: dict[str, str]) -> dict[str, str]:
 def _safe_return_path(value: str | None, job_id: str) -> str:
     if value == "/":
         return "/"
+    if value == "/proposed":
+        return "/proposed"
     detail = f"/jobs/{job_id}"
     if value == detail:
         return detail
@@ -231,10 +238,10 @@ def _render_job_form_error(
     draft = dict(exc.values)
     draft.update({key: submitted[key] for key in submitted})
     try:
-        if return_to == "/" and not editing:
+        if return_to in {"/", "/proposed"} and not editing:
             return html_response(
                 400,
-                _board_page(
+                _proposed_page(
                     session,
                     error_job_id=job_id,
                     error_message=exc.message,
@@ -270,7 +277,7 @@ def _status_chip(status: str, label: str, count: int, href: str) -> str:
 def _status_jumps(grouped: dict[str, list[dict[str, Any]]]) -> str:
     links = [
         _status_chip(status, STATUS_LABELS[status], len(grouped.get(status, [])), f"#status-{status}")
-        for status in BOARD_COLUMNS
+        for status in KANBAN_COLUMNS
     ]
     links.append(_status_chip("rejected", "Rejected", len(grouped.get("rejected", [])), "#status-rejected"))
     return f"<nav class='status-jumps' aria-label='Jump to status'>{''.join(links)}</nav>"
@@ -279,33 +286,29 @@ def _status_jumps(grouped: dict[str, list[dict[str, Any]]]) -> str:
 def _active_job_count(grouped: dict[str, list[dict[str, Any]]]) -> int:
     total = 0
     for status, jobs in grouped.items():
-        if status not in FINISHED_STATUSES:
+        if status not in FINISHED_STATUSES and status != "proposed":
             total += len(jobs)
     return total
 
 
-def _board_page(
-    session: dict[str, Any],
-    error_job_id: str | None = None,
-    error_message: str = "",
-    draft_fields: dict[str, Any] | None = None,
-    field_errors: dict[str, str] | None = None,
-) -> str:
+def _proposed_banner(count: int) -> str:
+    if count <= 0:
+        return ""
+    noun = "job" if count == 1 else "jobs"
+    verb = "is" if count == 1 else "are"
+    return (
+        f"<div class='notification is-link is-light proposed-banner'>"
+        f"<p>{count} proposed {noun} {verb} waiting for review. "
+        f"<a href='/proposed'>Open the Proposed inbox</a></p></div>"
+    )
+
+
+def _board_page(session: dict[str, Any]) -> str:
     grouped = jobs_by_status()
     columns = []
-    for status in BOARD_COLUMNS:
+    for status in KANBAN_COLUMNS:
         jobs = grouped.get(status, [])
-        cards = "".join(
-            _job_card(
-                job,
-                session,
-                show_actions=(status == "proposed"),
-                error_message=error_message if job.get("id") == error_job_id else "",
-                draft_fields=draft_fields if job.get("id") == error_job_id else None,
-                field_errors=field_errors if job.get("id") == error_job_id else None,
-            )
-            for job in jobs
-        ) or "<p class='muted'>None</p>"
+        cards = "".join(_job_card(job, session, show_actions=False) for job in jobs) or "<p class='muted empty-column'>None</p>"
         columns.append(
             f"<section class='kanban-column' id='status-{html.escape(status)}' data-status='{html.escape(status)}'>"
             f"<h2><span class='column-title'><span class='chip-dot status-{html.escape(status)}'></span>"
@@ -314,9 +317,10 @@ def _board_page(
             f"<div class='cards'>{cards}</div></section>"
         )
     rejected = grouped.get("rejected", [])
-    rejected_cards = "".join(_job_card(job, session, show_actions=False) for job in rejected) or "<p class='muted'>None</p>"
+    rejected_cards = "".join(_job_card(job, session, show_actions=False) for job in rejected) or "<p class='muted empty-column'>None</p>"
     active = _active_job_count(grouped)
     noun = "job" if active == 1 else "jobs"
+    proposed_count = len(grouped.get("proposed", []))
     body = f"""
     <div class="board-head">
       <div>
@@ -325,6 +329,7 @@ def _board_page(
       </div>
       {_status_jumps(grouped)}
     </div>
+    {_proposed_banner(proposed_count)}
     <div class="board">{''.join(columns)}</div>
     <details class="rejected" id="status-rejected">
       <summary>{icon("x")} Rejected ({len(rejected)})</summary>
@@ -332,6 +337,95 @@ def _board_page(
     </details>
     """
     return _page("Board", body, session, active="board")
+
+
+def _proposed_page(
+    session: dict[str, Any],
+    error_job_id: str | None = None,
+    error_message: str = "",
+    draft_fields: dict[str, Any] | None = None,
+    field_errors: dict[str, str] | None = None,
+) -> str:
+    grouped = jobs_by_status()
+    jobs = grouped.get("proposed", [])
+    count = len(jobs)
+    noun = "job" if count == 1 else "jobs"
+    if jobs:
+        cards = "".join(
+            _review_card(
+                job,
+                session,
+                error_message=error_message if job.get("id") == error_job_id else "",
+                draft_fields=draft_fields if job.get("id") == error_job_id else None,
+                field_errors=field_errors if job.get("id") == error_job_id else None,
+            )
+            for job in jobs
+        )
+        listing = f"<div class='proposed-list'>{cards}</div>"
+    else:
+        listing = (
+            "<div class='box proposed-empty'>"
+            "<h2 class='title is-5'>No proposed jobs</h2>"
+            "<p class='muted'>New roles posted for review will appear here. "
+            "Accepted applications stay on the board.</p>"
+            "<a class='button is-link' href='/'>Go to board</a>"
+            "</div>"
+        )
+    body = f"""
+    <div class="proposed-page">
+      <div class="proposed-head">
+        <h1 class="title is-3">Proposed jobs <span class="tag is-rounded is-link is-light proposed-count">{count}</span></h1>
+        <p class="muted page-lead">{count} {noun} waiting for review. Accept a role to add it to the board, or reject it.</p>
+      </div>
+      {listing}
+    </div>
+    """
+    return _page("Proposed jobs", body, session, active="proposed")
+
+
+def _review_card(
+    job: dict[str, Any],
+    session: dict[str, Any],
+    error_message: str = "",
+    draft_fields: dict[str, Any] | None = None,
+    field_errors: dict[str, str] | None = None,
+) -> str:
+    bits = [
+        "<div class='card-content'>",
+        f"<h2 class='title is-4'>{html.escape(job['title'])}</h2>",
+        f"<div class='company'>{icon('building')} {html.escape(job['company'])}</div>",
+    ]
+    meta_bits = []
+    if job.get("location"):
+        meta_bits.append(f"<span>{icon('map-pin')} {html.escape(job['location'])}</span>")
+    if job.get("salary"):
+        meta_bits.append(f"<span>{icon('banknote')} {html.escape(job['salary'])}</span>")
+    if job.get("source"):
+        meta_bits.append(f"<span>{icon('link')} {html.escape(job['source'])}</span>")
+    if meta_bits:
+        bits.append(f"<div class='meta'>{''.join(meta_bits)}</div>")
+    if job.get("summary"):
+        bits.append(f"<p class='wrap review-summary'>{html.escape(job['summary'])}</p>")
+    bits.append(_safe_link(job.get("url"), "Job posting"))
+    bits.append(
+        f"<div><a class='card-link' href='/jobs/{quote(job['id'])}'>{icon('history')} History &amp; meetings</a></div>"
+    )
+    bits.append(
+        _decision_forms(
+            job,
+            session,
+            return_to="/proposed",
+            compact=False,
+            error_message=error_message,
+            draft_fields=draft_fields,
+            field_errors=field_errors,
+        )
+    )
+    bits.append("</div>")
+    return (
+        f"<article class='card job-card review-card' data-job-id='{html.escape(job['id'], quote=True)}'>"
+        f"{''.join(bits)}</article>"
+    )
 
 
 def _waiting_tag(waiting_on: str) -> str:
@@ -577,8 +671,10 @@ def _job_page(
     if job.get("salary"):
         meta_bits.append(f"<span>{icon('banknote')} {html.escape(job['salary'])}</span>")
     offer_line = f"<p class='offer-line'>{icon('award')} Offer received</p>" if status == "offer" else ""
+    back_href = "/proposed" if status == "proposed" else "/"
+    back_label = "Back to proposed jobs" if status == "proposed" else "Back to board"
     body = f"""
-    <p><a class="back-link" href="/">{icon("arrow-left")} Back to board</a></p>
+    <p><a class="back-link" href="{back_href}">{icon("arrow-left")} {back_label}</a></p>
     <div class="detail-grid">
       <article class="card job-detail{" is-offer" if status == "offer" else ""}">
         <div class="card-content">
@@ -603,7 +699,7 @@ def _job_page(
       </div>
     </div>
     """
-    return _page(job["title"], body, session, active="board")
+    return _page(job["title"], body, session, active="proposed" if status == "proposed" else "board")
 
 
 def _decision_forms(
@@ -644,6 +740,7 @@ def _decision_forms(
         reject = (
             f"<form class='reject-form inline' method='post' action='/jobs/{job_id}/reject'>"
             f"<input type='hidden' name='csrf' value='{csrf}'>"
+            f"<input type='hidden' name='next' value='{next_value}'>"
             f"<button class='button is-danger is-outlined is-fullwidth danger' type='submit'>{icon('x')} Reject</button></form>"
         )
         return (
@@ -659,6 +756,7 @@ def _decision_forms(
     reject = (
         f"<form class='reject-form inline' method='post' action='/jobs/{job_id}/reject'>"
         f"<input type='hidden' name='csrf' value='{csrf}'>"
+        f"<input type='hidden' name='next' value='{next_value}'>"
         f"<button class='button is-danger is-outlined is-fullwidth danger' type='submit'>{icon('x')} Reject</button></form>"
     )
     return f"<div class='actions'>{accept}{reject}</div>"
@@ -857,16 +955,24 @@ def _safe_link(url: str | None, label: str) -> str:
     return ""
 
 
+def _proposed_nav_count() -> int:
+    return len(jobs_by_status().get("proposed", []))
+
+
 def _page(title: str, body: str, session: dict[str, Any] | None, active: str = "") -> str:
     nav = ""
     if session:
         csrf = html.escape(session["csrf"], quote=True)
+        proposed_count = _proposed_nav_count()
         board_class = "button is-link is-selected" if active == "board" else "button"
+        proposed_class = "button is-link is-selected" if active == "proposed" else "button"
         calendar_class = "button is-link is-selected" if active == "calendar" else "button"
+        count_class = "nav-count is-waiting" if proposed_count else "nav-count is-empty"
         nav = f"""
         <nav class="site-nav">
           <div class="nav-tabs buttons has-addons">
             <a class="{board_class}" href="/">{icon("layout-dashboard")} Board</a>
+            <a class="{proposed_class}" href="/proposed">{icon("inbox")} Proposed <span class="{count_class}">{proposed_count}</span></a>
             <a class="{calendar_class}" href="/calendar">{icon("calendar")} Calendar</a>
           </div>
           <form method="post" action="/logout">

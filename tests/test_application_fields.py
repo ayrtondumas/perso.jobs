@@ -203,8 +203,8 @@ def test_set_required_fields_only_on_proposed_jobs(make_event):
 def test_website_accept_requires_fields_and_preserves_proposed_status(make_event):
     session = _session_cookie(make_event)
     job = _post_with_fields(make_event, url="https://jobs.example.com/need-fields")
-    board = handler(make_event("GET", "/", cookies=[f"{COOKIE_NAME}={session}"]), None)
-    csrf = _csrf_from_html(board["body"])
+    proposed = handler(make_event("GET", "/proposed", cookies=[f"{COOKIE_NAME}={session}"]), None)
+    csrf = _csrf_from_html(proposed["body"])
     refused = handler(
         make_event(
             "POST",
@@ -213,7 +213,7 @@ def test_website_accept_requires_fields_and_preserves_proposed_status(make_event
             body=urlencode(
                 {
                     "csrf": csrf,
-                    "next": "/",
+                    "next": "/proposed",
                     "field_cover_letter": "Draft letter",
                     "field_expected_salary": "90000",
                     "field_notice_period": "1 month",
@@ -223,10 +223,11 @@ def test_website_accept_requires_fields_and_preserves_proposed_status(make_event
         None,
     )
     detail = mcp_tool(make_event, "get_job", {"job_id": job["id"]})[2]
-    assert "Cover letter" in board["body"]
-    assert "I build reliable systems." in board["body"]
-    assert "Accept" in board["body"]
+    assert "Cover letter" in proposed["body"]
+    assert "I build reliable systems." in proposed["body"]
+    assert "Accept" in proposed["body"]
     assert refused["statusCode"] == 400
+    assert "Proposed jobs" in refused["body"]
     assert "required" in refused["body"].lower()
     assert "Draft letter" in refused["body"]
     assert "90000" in refused["body"]
@@ -237,8 +238,8 @@ def test_website_accept_requires_fields_and_preserves_proposed_status(make_event
 def test_website_accept_saves_application_fields_and_user_history(make_event):
     session = _session_cookie(make_event)
     job = _post_with_fields(make_event, url="https://jobs.example.com/save-fields")
-    board = handler(make_event("GET", "/", cookies=[f"{COOKIE_NAME}={session}"]), None)
-    csrf = _csrf_from_html(board["body"])
+    proposed = handler(make_event("GET", "/proposed", cookies=[f"{COOKIE_NAME}={session}"]), None)
+    csrf = _csrf_from_html(proposed["body"])
     accepted = handler(
         make_event(
             "POST",
@@ -279,8 +280,8 @@ def test_website_accept_saves_application_fields_and_user_history(make_event):
 def test_website_reject_does_not_require_fields(make_event):
     session = _session_cookie(make_event)
     job = _post_with_fields(make_event, url="https://jobs.example.com/reject-fields")
-    board = handler(make_event("GET", "/", cookies=[f"{COOKIE_NAME}={session}"]), None)
-    csrf = _csrf_from_html(board["body"])
+    proposed = handler(make_event("GET", "/proposed", cookies=[f"{COOKIE_NAME}={session}"]), None)
+    csrf = _csrf_from_html(proposed["body"])
     rejected = handler(
         make_event(
             "POST",
@@ -421,9 +422,9 @@ def test_xss_payloads_in_fields_are_escaped(make_event):
             ],
         }
     )
-    board = handler(make_event("GET", "/", cookies=[f"{COOKIE_NAME}={session}"]), None)
+    proposed = handler(make_event("GET", "/proposed", cookies=[f"{COOKIE_NAME}={session}"]), None)
     detail = handler(make_event("GET", f"/jobs/{job['id']}", cookies=[f"{COOKIE_NAME}={session}"]), None)
-    csrf = _csrf_from_html(board["body"])
+    csrf = _csrf_from_html(proposed["body"])
     handler(
         make_event(
             "POST",
@@ -440,7 +441,7 @@ def test_xss_payloads_in_fields_are_escaped(make_event):
         None,
     )
     accepted = handler(make_event("GET", f"/jobs/{job['id']}", cookies=[f"{COOKIE_NAME}={session}"]), None)
-    for body in (board["body"], detail["body"], accepted["body"]):
+    for body in (proposed["body"], detail["body"], accepted["body"]):
         assert payload not in body
         assert "&lt;script&gt;alert(1)&lt;/script&gt;" in body
 

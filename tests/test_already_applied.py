@@ -272,17 +272,19 @@ def test_calendar_and_job_detail_render_directly_applied_jobs(make_event):
     calendar_body = calendar["body"]
     detail_body = detail["body"]
     applied_section = board_body.split("data-status='applied'", 1)[1].split("data-status=", 1)[0]
-    proposed_section = board_body.split("data-status='proposed'", 1)[1].split("data-status=", 1)[0]
+    proposed = handler(make_event("GET", "/proposed", cookies=[f"{COOKIE_NAME}={session}"]), None)
 
     assert board["statusCode"] == 200
     assert calendar["statusCode"] == 200
     assert detail["statusCode"] == 200
+    assert "data-status='proposed'" not in board_body
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in applied_section
     assert "<script>alert(1)</script>" not in board_body
     assert "Waiting on: HR" in applied_section
     assert "Accept" not in applied_section
     assert "Reject" not in applied_section
-    assert "&lt;script&gt;alert(1)&lt;/script&gt;" not in proposed_section
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" not in proposed["body"]
+    assert "No proposed jobs" in proposed["body"]
     assert "event-applied" in calendar_body
     assert "Applied: &lt;script&gt;alert(1)&lt;/script&gt;" in calendar_body
     assert "Proposed: &lt;script&gt;alert(1)&lt;/script&gt;" not in calendar_body
