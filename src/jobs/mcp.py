@@ -21,7 +21,7 @@ SERVER_INFO = {"name": "jobs", "version": "0.1.0"}
 TOOLS = [
     {
         "name": "post_job",
-        "description": "Post a job for the user to review. Always creates status proposed. Deduplicates on the normalized URL. Optional required_fields are shown to the user on Accept; if this URL already exists as a proposed job with no required_fields, they are attached.",
+        "description": "Post a job. By default creates status proposed for the user to accept or reject, and deduplicates on the normalized URL without changing status. Set already_applied to true to log an already-submitted application directly as applied, skipping proposed and accepted. already_applied also promotes an existing proposed job with the same normalized URL to applied; rejected jobs and jobs already applied or later are left unchanged. waiting_on and note are used only when already_applied is true. Optional required_fields are shown to the user on Accept; if this URL already exists as a proposed job with no required_fields and already_applied is not true, they are attached.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -32,6 +32,18 @@ TOOLS = [
                 "salary": {"type": "string"},
                 "summary": {"type": "string"},
                 "source": {"type": "string"},
+                "already_applied": {
+                    "type": "boolean",
+                    "description": "When true, log an already-submitted application as applied. Defaults to false. Must be a boolean if provided.",
+                },
+                "waiting_on": {
+                    "type": "string",
+                    "description": "Who or what the application is waiting on. Applied only when already_applied is true.",
+                },
+                "note": {
+                    "type": "string",
+                    "description": "History note recorded when already_applied is true.",
+                },
                 "required_fields": {
                     "type": "array",
                     "description": "Fields the user must review before accepting. Prefill from the CV when possible. The user submits answers as application_fields on Accept.",
