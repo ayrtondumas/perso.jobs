@@ -143,8 +143,9 @@ table.month td.today { outline:2px solid var(--accent); outline-offset:-2px; }
 @media (max-width: 800px) {
   header { padding:10px 12px; }
   header h1 { width:100%; }
-  nav { width:100%; }
-  nav a, nav button { flex:1 1 auto; justify-content:center; }
+  header nav { width:100%; }
+  header nav a, header nav button { flex:1 1 auto; justify-content:center; }
+  .status-jumps a { flex:0 1 auto; }
   main { padding:12px; }
   .board { flex-direction:column; overflow-x:visible; }
   .column { flex:1 1 auto; width:100%; min-height:0; }

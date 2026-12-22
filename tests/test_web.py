@@ -280,6 +280,7 @@ def test_pages_include_mobile_viewport_and_responsive_layout(make_event):
         assert "--tap:44px" in body
         assert "overflow-wrap:anywhere" in body
         assert "overflow-x: hidden" in body
+        assert "header nav a, header nav button" in body
         assert "font-size:16px" in body
         assert "cdn" not in body.lower()
         assert "https://cdn" not in body.lower()
