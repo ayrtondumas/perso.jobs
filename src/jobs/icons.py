@@ -82,6 +82,15 @@ _PATHS = {
         '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/>'
         '<path d="M7 11V7a5 5 0 0 1 10 0v4"/>'
     ),
+    "key": (
+        '<path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/>'
+        '<path d="m21 2-9.6 9.6"/>'
+        '<circle cx="7.5" cy="15.5" r="5.5"/>'
+    ),
+    "user": (
+        '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/>'
+        '<circle cx="12" cy="7" r="4"/>'
+    ),
     "arrow-left": '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
     "circle-dot": '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="1"/>',
     "video": (

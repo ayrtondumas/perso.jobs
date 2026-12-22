@@ -1,13 +1,29 @@
 # perso.jobs
 
-Job-search tracker for `jobs.tonton.company`: an MCP server for a bot and a private website. The specification is in [AGENTS.md](AGENTS.md).
+Job-search tracker for `jobs.tonton.company`: a multi-user MCP server and website. The specification is in [AGENTS.md](AGENTS.md).
 
 - `GET /health` is public.
-- `POST /mcp` is the Streamable HTTP MCP server for the ops bot (`Authorization: Bearer` with `/jobs/ops-token`). `post_job` creates `proposed` jobs unless `already_applied` is `true`, which logs an already-submitted application as `applied`.
-- `/` is the private website: Kanban board of accepted applications, a `/suggested` inbox for jobs waiting for review (`/proposed` redirects there), job history, and a month calendar of meetings and application events. Login uses `/jobs/user-secret`.
+- `GET /login` starts Google sign-in. Any Google account with a verified email can create a tenant. The website uses a signed HttpOnly session cookie.
+- `POST /mcp` is the Streamable HTTP MCP server. Each user creates a personal Bearer token on `/tokens`. `post_job` creates `proposed` jobs unless `already_applied` is `true`, which logs an already-submitted application as `applied`.
+- `/` is the signed-in user's board of accepted applications, with a `/suggested` inbox (`/proposed` redirects there), job history, a month calendar, and `/tokens` for MCP credentials.
 - `/static/bulma.min.css` and `/static/app.css` are vendored stylesheets served by the Lambda.
 
 The website UI uses Bulma `bulma@1.0.4` (MIT, https://bulma.io), vendored as `src/jobs/static/bulma.min.css`. See `src/jobs/static/README.md`.
+
+## Runtime parameters
+
+The Lambda reads these SSM parameters in `eu-north-1` at runtime:
+
+- `/jobs/auth/google/client`
+- `/jobs/auth/google/secret`
+- `/jobs/session-secret` (falls back to `/jobs/user-secret` if unset)
+- `/jobs/owner-email` (optional; first matching verified Google login migrates legacy single-user data)
+
+Create or rotate them with `scripts/create-secrets.sh`. Provide `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in the environment. `OWNER_EMAIL` is optional. The script never prints secret values.
+
+Google Cloud OAuth redirect URI:
+
+`https://jobs.tonton.company/auth/google/callback`
 
 ```bash
 uv run pytest -q

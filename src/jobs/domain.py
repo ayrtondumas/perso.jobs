@@ -7,6 +7,23 @@ from typing import Any
 
 from jobs import clock
 from jobs.http import decode_cursor, encode_cursor
+from jobs.keys import (
+    event_sk,
+    events_prefix,
+    history_prefix,
+    history_sk,
+    job_sk,
+    jobs_index_prefix,
+    jobs_index_sk,
+    meeting_prefix,
+    meeting_sk,
+    meetings_index_prefix,
+    meetings_index_sk,
+    status_index_prefix,
+    status_index_sk,
+    tenant_pk,
+    url_sk,
+)
 from jobs.store import ConflictError, get_store
 from jobs.urls import InvalidURL, is_http_url, normalize_url
 
@@ -342,8 +359,8 @@ def filled_application_field_keys(values: dict[str, Any]) -> list[str]:
     return keys
 
 
-def _job_pk(job_id: str) -> str:
-    return f"JOB#{job_id}"
+def _pk() -> str:
+    return tenant_pk()
 
 
 def _public_job(item: dict[str, Any]) -> dict[str, Any]:
@@ -391,10 +408,10 @@ def _public_history(item: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _index_item(job: dict[str, Any], pk: str) -> dict[str, Any]:
+def _index_item(job: dict[str, Any], sk: str) -> dict[str, Any]:
     return {
-        "pk": pk,
-        "sk": f"{job['created_at']}#{job['id']}",
+        "pk": _pk(),
+        "sk": sk,
         "id": job["id"],
         "title": job["title"],
         "company": job["company"],
@@ -415,8 +432,8 @@ def _index_item(job: dict[str, Any], pk: str) -> dict[str, Any]:
 def _history_item(job_id: str, at: str, actor: str, action: str, detail: dict[str, Any]) -> dict[str, Any]:
     entry_id = uuid.uuid4().hex
     return {
-        "pk": _job_pk(job_id),
-        "sk": f"HIST#{at}#{entry_id}",
+        "pk": _pk(),
+        "sk": history_sk(job_id, at, entry_id),
         "id": entry_id,
         "at": at,
         "actor": actor,
@@ -437,8 +454,8 @@ def _event_item(
     identifier = event_id or uuid.uuid4().hex
     day = at[:10]
     item = {
-        "pk": "EVENTS",
-        "sk": f"{day}#{at}#{identifier}",
+        "pk": _pk(),
+        "sk": event_sk(day, at, identifier),
         "id": identifier,
         "at": at,
         "day": day,
@@ -513,7 +530,7 @@ def _meeting_link(value: Any) -> str:
 
 def _load_job(job_id: str) -> dict[str, Any]:
     job_id = _require_text(job_id, "job_id", limit=64)
-    item = get_store().get_item(_job_pk(job_id), "META")
+    item = get_store().get_item(_pk(), job_sk(job_id))
     if not item:
         raise AppError("job not found", 404)
     return item
@@ -521,7 +538,7 @@ def _load_job(job_id: str) -> dict[str, Any]:
 
 def _load_meeting(job_id: str, meeting_id: str) -> dict[str, Any]:
     meeting_id = _require_text(meeting_id, "meeting_id", limit=64)
-    item = get_store().get_item(_job_pk(job_id), f"MEET#{meeting_id}")
+    item = get_store().get_item(_pk(), meeting_sk(job_id, meeting_id))
     if not item:
         raise AppError("meeting not found", 404)
     return item
@@ -529,11 +546,18 @@ def _load_meeting(job_id: str, meeting_id: str) -> dict[str, Any]:
 
 def _replace_indexes(job: dict[str, Any], previous_status: str | None) -> list[dict[str, Any]]:
     operations: list[dict[str, Any]] = [
-        {"put": _index_item(job, "JOBS")},
-        {"put": _index_item(job, f"STATUS#{job['status']}")},
+        {"put": _index_item(job, jobs_index_sk(job["created_at"], job["id"]))},
+        {"put": _index_item(job, status_index_sk(job["status"], job["created_at"], job["id"]))},
     ]
     if previous_status and previous_status != job["status"]:
-        operations.append({"delete": {"pk": f"STATUS#{previous_status}", "sk": f"{job['created_at']}#{job['id']}"}})
+        operations.append(
+            {
+                "delete": {
+                    "pk": _pk(),
+                    "sk": status_index_sk(previous_status, job["created_at"], job["id"]),
+                }
+            }
+        )
     return operations
 
 
@@ -649,7 +673,7 @@ def post_job(payload: dict[str, Any], actor: str = "ops") -> dict[str, Any]:
     waiting_on = _optional_string(payload, "waiting_on")
     note = _optional_string(payload, "note", limit=MAX_TEXT)
     store = get_store()
-    existing_lock = store.get_item(f"URL#{normalized}", "LOCK")
+    existing_lock = store.get_item(_pk(), url_sk(normalized))
     if existing_lock:
         job = _load_job(existing_lock["job_id"])
         return _existing_post_job(
@@ -666,8 +690,8 @@ def post_job(payload: dict[str, Any], actor: str = "ops") -> dict[str, Any]:
     status = "applied" if already_applied else "proposed"
     applied_note = _already_applied_note(note) if already_applied else ""
     job = {
-        "pk": _job_pk(job_id),
-        "sk": "META",
+        "pk": _pk(),
+        "sk": job_sk(job_id),
         "id": job_id,
         "title": title,
         "company": company,
@@ -696,7 +720,7 @@ def post_job(payload: dict[str, Any], actor: str = "ops") -> dict[str, Any]:
     event = _event_item(at=now, event_type=status, job=job, title=event_title, extra=event_extra)
     operations = [
         {"put": job},
-        {"put": {"pk": f"URL#{normalized}", "sk": "LOCK", "job_id": job_id}, "if_absent": True},
+        {"put": {"pk": _pk(), "sk": url_sk(normalized), "job_id": job_id}, "if_absent": True},
         {"put": history},
         {"put": event},
         *_replace_indexes(job, None),
@@ -704,7 +728,7 @@ def post_job(payload: dict[str, Any], actor: str = "ops") -> dict[str, Any]:
     try:
         store.transact_write(operations)
     except ConflictError:
-        lock = store.get_item(f"URL#{normalized}", "LOCK")
+        lock = store.get_item(_pk(), url_sk(normalized))
         if not lock:
             raise AppError("could not create job", 409)
         existing = _load_job(lock["job_id"])
@@ -727,13 +751,19 @@ def list_jobs(status: Any = None, limit: Any = None, cursor: Any = None) -> dict
             start_key = decode_cursor(str(cursor))
         except ValueError as exc:
             raise AppError("invalid cursor") from exc
-    pk = "JOBS"
+    sk_begins = jobs_index_prefix()
     if status not in (None, ""):
         status_value = _require_text(status, "status")
         if status_value not in STATUSES:
             raise AppError("unknown status")
-        pk = f"STATUS#{status_value}"
-    items, last_key = get_store().query(pk, limit=page_size, start_key=start_key, reverse=True)
+        sk_begins = status_index_prefix(status_value)
+    items, last_key = get_store().query(
+        _pk(),
+        sk_begins=sk_begins,
+        limit=page_size,
+        start_key=start_key,
+        reverse=True,
+    )
     return {
         "jobs": [_public_job(item) for item in items],
         "cursor": encode_cursor(last_key) if last_key else None,
@@ -743,9 +773,9 @@ def list_jobs(status: Any = None, limit: Any = None, cursor: Any = None) -> dict
 def get_job(job_id: Any) -> dict[str, Any]:
     job = _load_job(str(job_id) if job_id is not None else "")
     store = get_store()
-    history = [_public_history(item) for item in store.query_all(_job_pk(job["id"]), sk_begins="HIST#")]
+    history = [_public_history(item) for item in store.query_all(_pk(), sk_begins=history_prefix(job["id"]))]
     history.sort(key=lambda item: item["at"])
-    meetings = [_public_meeting(item) for item in store.query_all(_job_pk(job["id"]), sk_begins="MEET#")]
+    meetings = [_public_meeting(item) for item in store.query_all(_pk(), sk_begins=meeting_prefix(job["id"]))]
     meetings.sort(key=lambda item: item["start"])
     result = _public_job(job)
     result["history"] = history
@@ -913,8 +943,8 @@ def add_meeting(payload: dict[str, Any], actor: str = "ops") -> dict[str, Any]:
     now = clock.isoformat()
     meeting_id = uuid.uuid4().hex
     meeting = {
-        "pk": _job_pk(job["id"]),
-        "sk": f"MEET#{meeting_id}",
+        "pk": _pk(),
+        "sk": meeting_sk(job["id"], meeting_id),
         "id": meeting_id,
         "job_id": job["id"],
         "title": title,
@@ -927,11 +957,11 @@ def add_meeting(payload: dict[str, Any], actor: str = "ops") -> dict[str, Any]:
         "cancelled": False,
         "created_at": now,
         "updated_at": now,
-        "event_sk": f"{start[:10]}#{start}#{meeting_id}",
+        "event_sk": event_sk(start[:10], start, meeting_id),
     }
     index = {
-        "pk": "MEETINGS",
-        "sk": f"{start}#{meeting_id}",
+        "pk": _pk(),
+        "sk": meetings_index_sk(start, meeting_id),
         **_public_meeting(meeting),
         "job_title": job["title"],
         "company": job["company"],
@@ -976,7 +1006,7 @@ def update_meeting(payload: dict[str, Any], actor: str = "ops") -> dict[str, Any
     if meeting.get("cancelled"):
         raise AppError("cancelled meetings cannot be updated", 409)
     previous_start = meeting["start"]
-    previous_event_sk = meeting.get("event_sk") or f"{previous_start[:10]}#{previous_start}#{meeting['id']}"
+    previous_event_sk = meeting.get("event_sk") or event_sk(previous_start[:10], previous_start, meeting["id"])
     if payload.get("start") not in (None, ""):
         meeting["start"] = _parse_datetime(payload.get("start"), "start")
     if payload.get("end") not in (None, ""):
@@ -995,10 +1025,10 @@ def update_meeting(payload: dict[str, Any], actor: str = "ops") -> dict[str, Any
         meeting["note"] = _require_text(payload.get("note"), "note", required=False, limit=MAX_TEXT)
     now = clock.isoformat()
     meeting["updated_at"] = now
-    meeting["event_sk"] = f"{meeting['start'][:10]}#{meeting['start']}#{meeting['id']}"
+    meeting["event_sk"] = event_sk(meeting["start"][:10], meeting["start"], meeting["id"])
     index = {
-        "pk": "MEETINGS",
-        "sk": f"{meeting['start']}#{meeting['id']}",
+        "pk": _pk(),
+        "sk": meetings_index_sk(meeting["start"], meeting["id"]),
         **_public_meeting(meeting),
         "job_title": job["title"],
         "company": job["company"],
@@ -1028,10 +1058,10 @@ def update_meeting(payload: dict[str, Any], actor: str = "ops") -> dict[str, Any
     )
     operations = [
         {"put": meeting},
-        {"delete": {"pk": "MEETINGS", "sk": f"{previous_start}#{meeting['id']}"}},
+        {"delete": {"pk": _pk(), "sk": meetings_index_sk(previous_start, meeting["id"])}},
         {"put": index},
         {"put": history},
-        {"delete": {"pk": "EVENTS", "sk": previous_event_sk}},
+        {"delete": {"pk": _pk(), "sk": previous_event_sk}},
         {"put": event},
     ]
     get_store().transact_write(operations)
@@ -1049,8 +1079,8 @@ def cancel_meeting(payload: dict[str, Any], actor: str = "ops") -> dict[str, Any
     meeting["updated_at"] = now
     if note:
         meeting["note"] = note
-    event_sk = meeting.get("event_sk") or f"{meeting['start'][:10]}#{meeting['start']}#{meeting['id']}"
-    event = get_store().get_item("EVENTS", event_sk) or _event_item(
+    stored_event_sk = meeting.get("event_sk") or event_sk(meeting["start"][:10], meeting["start"], meeting["id"])
+    event = get_store().get_item(_pk(), stored_event_sk) or _event_item(
         at=meeting["start"],
         event_type="meeting",
         job=job,
@@ -1070,7 +1100,7 @@ def cancel_meeting(payload: dict[str, Any], actor: str = "ops") -> dict[str, Any
     get_store().transact_write(
         [
             {"put": meeting},
-            {"delete": {"pk": "MEETINGS", "sk": f"{meeting['start']}#{meeting['id']}"}},
+            {"delete": {"pk": _pk(), "sk": meetings_index_sk(meeting["start"], meeting["id"])}},
             {"put": event},
             {"put": history},
         ]
@@ -1099,7 +1129,7 @@ def list_meetings(limit: Any = None, cursor: Any = None, job_id: Any = None) -> 
         job = _load_job(job_id)
         meetings = [
             _public_meeting(item)
-            for item in get_store().query_all(_job_pk(job["id"]), sk_begins="MEET#")
+            for item in get_store().query_all(_pk(), sk_begins=meeting_prefix(job["id"]))
             if not item.get("cancelled")
         ]
         for meeting in meetings:
@@ -1107,7 +1137,7 @@ def list_meetings(limit: Any = None, cursor: Any = None, job_id: Any = None) -> 
             meeting["company"] = job["company"]
     else:
         meetings = []
-        for item in get_store().query_all("MEETINGS"):
+        for item in get_store().query_all(_pk(), sk_begins=meetings_index_prefix()):
             meeting = _public_meeting(item)
             meeting["job_title"] = item.get("job_title", "")
             meeting["company"] = item.get("company", "")
@@ -1120,7 +1150,7 @@ def list_meetings(limit: Any = None, cursor: Any = None, job_id: Any = None) -> 
 
 def jobs_by_status() -> dict[str, list[dict[str, Any]]]:
     grouped = {status: [] for status in STATUSES}
-    for item in get_store().query_all("JOBS", reverse=True):
+    for item in get_store().query_all(_pk(), sk_begins=jobs_index_prefix(), reverse=True):
         job = _public_job(item)
         grouped.setdefault(job["status"], []).append(job)
     return grouped
@@ -1143,7 +1173,11 @@ def _shift_month(year: int, month: int, delta: int) -> tuple[int, int]:
 
 
 def _calendar_job_statuses(store: Any) -> dict[str, str]:
-    return {item["id"]: item.get("status", "") for item in store.query_all("JOBS") if item.get("id")}
+    return {
+        item["id"]: item.get("status", "")
+        for item in store.query_all(_pk(), sk_begins=jobs_index_prefix())
+        if item.get("id")
+    }
 
 
 def _calendar_event_visible(event: dict[str, Any], statuses: dict[str, str]) -> bool:
@@ -1165,14 +1199,14 @@ def calendar_view(month: str | None = None) -> dict[str, Any]:
     for prefix in prefixes:
         events.extend(
             item
-            for item in store.query_all("EVENTS", sk_begins=prefix)
+            for item in store.query_all(_pk(), sk_begins=events_prefix(prefix))
             if _calendar_event_visible(item, statuses)
         )
     events.sort(key=lambda item: (item.get("at", ""), item.get("id", "")))
     now = clock.isoformat()
     agenda = [
         item
-        for item in store.query_all("EVENTS")
+        for item in store.query_all(_pk(), sk_begins=events_prefix())
         if item.get("at", "") >= now
         and item.get("type") != "meeting_cancelled"
         and _calendar_event_visible(item, statuses)

@@ -1,11 +1,12 @@
 from urllib.parse import urlencode
 
-from jobs.crypto import COOKIE_NAME, LOGIN_CSRF_COOKIE
+from jobs.crypto import COOKIE_NAME
 from jobs.clock import isoformat
 from jobs.domain import add_meeting, decide_job, list_jobs, post_job, set_required_fields, update_status
 from jobs.handler import handler
+from jobs.keys import event_sk, job_sk, jobs_index_sk, tenant_pk
 from jobs.store import get_store
-from conftest import OPS_TOKEN, USER_SECRET, cookie_value, login
+from conftest import MCP_TOKEN, TEST_USER_ID, cookie_value, login
 
 
 def _session_cookie(make_event):
@@ -26,22 +27,17 @@ def _csrf_from_html(body: str) -> str:
     return body[start:end]
 
 
-def test_login_page_and_bad_secret(make_event):
+def test_login_page_offers_google_sign_in(make_event):
     page = handler(make_event("GET", "/login"), None)
-    csrf = cookie_value(page, LOGIN_CSRF_COOKIE)
-    bad = handler(
-        make_event(
-            "POST",
-            "/login",
-            cookies=[f"{LOGIN_CSRF_COOKIE}={csrf}"],
-            body=urlencode({"csrf": csrf, "secret": "nope"}),
-        ),
-        None,
-    )
+    failed = handler(make_event("GET", "/login", query={"error": "cancelled"}), None)
     assert page["statusCode"] == 200
-    assert "Login secret" in page["body"]
-    assert bad["statusCode"] == 401
-    assert cookie_value(bad, COOKIE_NAME) in {None, ""}
+    assert "Sign in with Google" in page["body"]
+    assert 'href="/auth/google/start"' in page["body"] or "href='/auth/google/start'" in page["body"]
+    assert "Login secret" not in page["body"]
+    assert 'type="password"' not in page["body"]
+    assert failed["statusCode"] == 401
+    assert "cancelled" in failed["body"].lower()
+    assert cookie_value(failed, COOKIE_NAME) in {None, ""}
 
 
 def test_website_rejects_missing_bad_cookie_and_ops_bearer(make_event):
@@ -52,13 +48,13 @@ def test_website_rejects_missing_bad_cookie_and_ops_bearer(make_event):
     bad = handler(make_event("GET", "/", cookies=[f"{COOKIE_NAME}=not-a-session"]), None)
     suggested_bad = handler(make_event("GET", "/suggested", cookies=[f"{COOKIE_NAME}=not-a-session"]), None)
     proposed_bad = handler(make_event("GET", "/proposed", cookies=[f"{COOKIE_NAME}=not-a-session"]), None)
-    bearer = handler(make_event("GET", "/", headers={"authorization": f"Bearer {OPS_TOKEN}"}), None)
+    bearer = handler(make_event("GET", "/", headers={"authorization": f"Bearer {MCP_TOKEN}"}), None)
     suggested_bearer = handler(
-        make_event("GET", "/suggested", headers={"authorization": f"Bearer {OPS_TOKEN}"}),
+        make_event("GET", "/suggested", headers={"authorization": f"Bearer {MCP_TOKEN}"}),
         None,
     )
     proposed_bearer = handler(
-        make_event("GET", "/proposed", headers={"authorization": f"Bearer {OPS_TOKEN}"}),
+        make_event("GET", "/proposed", headers={"authorization": f"Bearer {MCP_TOKEN}"}),
         None,
     )
     post = handler(make_event("POST", "/jobs/abc/accept", body="csrf=x"), None)
@@ -81,13 +77,7 @@ def test_website_rejects_missing_bad_cookie_and_ops_bearer(make_event):
     assert post["statusCode"] == 401
 
 
-def test_csrf_required_on_login_accept_and_logout(make_event):
-    page = handler(make_event("GET", "/login"), None)
-    csrf = cookie_value(page, LOGIN_CSRF_COOKIE)
-    login_missing = handler(
-        make_event("POST", "/login", cookies=[f"{LOGIN_CSRF_COOKIE}={csrf}"], body=urlencode({"secret": USER_SECRET})),
-        None,
-    )
+def test_csrf_required_on_accept_and_logout(make_event):
     session = _session_cookie(make_event)
     job = post_job({"title": "Role", "company": "Co", "url": "https://jobs.example.com/csrf"})
     accept_missing = handler(
@@ -103,9 +93,13 @@ def test_csrf_required_on_login_accept_and_logout(make_event):
         ),
         None,
     )
-    assert login_missing["statusCode"] == 403
+    tokens_missing = handler(
+        make_event("POST", "/tokens", cookies=[f"{COOKIE_NAME}={session}"], body=urlencode({"label": "bot"})),
+        None,
+    )
     assert accept_missing["statusCode"] == 403
     assert logout_bad["statusCode"] == 403
+    assert tokens_missing["statusCode"] == 403
 
 
 def test_user_can_accept_and_reject_from_website(make_event):
@@ -509,8 +503,8 @@ def test_calendar_excludes_suggested_and_rejected_jobs(make_event):
     now = isoformat()
     get_store().put_item(
         {
-            "pk": "EVENTS",
-            "sk": f"{now[:10]}#{now}#required-fields-accepted",
+            "pk": tenant_pk(TEST_USER_ID),
+            "sk": event_sk(now[:10], now, "required-fields-accepted"),
             "id": "required-fields-accepted",
             "at": now,
             "day": now[:10],
@@ -576,10 +570,10 @@ def test_html_escapes_job_text_and_blocks_unsafe_links(make_event):
         }
     )
     store = get_store()
-    meta = store.get_item(f"JOB#{job['id']}", "META")
+    meta = store.get_item(tenant_pk(TEST_USER_ID), job_sk(job["id"]))
     meta["url"] = "javascript:alert(1)"
     store.put_item(meta)
-    index = store.get_item("JOBS", f"{meta['created_at']}#{job['id']}")
+    index = store.get_item(tenant_pk(TEST_USER_ID), jobs_index_sk(meta["created_at"], job["id"]))
     index["url"] = "javascript:alert(1)"
     store.put_item(index)
     board = handler(make_event("GET", "/", cookies=[f"{COOKIE_NAME}={session}"]), None)
@@ -666,9 +660,9 @@ def test_pages_include_mobile_viewport_and_responsive_layout(make_event):
     assert ".nav-tabs .button.is-selected .nav-count" in stylesheet
     assert "background: rgba(255, 255, 255, 0.22)" in stylesheet
     assert "background: var(--indigo-soft)" in stylesheet
-    assert "flex-wrap: nowrap" in stylesheet
-    assert 'type="password"' in login_body
-    assert "class=\"input\"" in login_body or "class='input'" in login_body
+    assert "grid-template-columns: 1fr 1fr" in stylesheet
+    assert "Sign in with Google" in login_body
+    assert "/auth/google/start" in login_body
     assert "class='status-jumps'" in board["body"]
     assert "href='#status-proposed'" not in board["body"]
     assert "id='status-proposed'" not in board["body"]

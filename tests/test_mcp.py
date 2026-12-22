@@ -2,7 +2,7 @@ import json
 
 from jobs.domain import decide_job
 from jobs.handler import handler
-from conftest import OPS_TOKEN, USER_SECRET, mcp_call, mcp_tool
+from conftest import LEGACY_OPS_TOKEN, MCP_TOKEN, USER_SECRET, mcp_call, mcp_tool
 
 
 def _post(make_event, **overrides):
@@ -21,13 +21,15 @@ def _post(make_event, **overrides):
     return parsed
 
 
-def test_mcp_rejects_missing_wrong_and_user_secret(make_event):
+def test_mcp_rejects_missing_wrong_user_secret_and_legacy_ops_token(make_event):
     missing = handler(make_event("POST", "/mcp", body={"jsonrpc": "2.0", "id": 1, "method": "ping"}), None)
     wrong = mcp_call(make_event, "ping", token="wrong-token")
     user = mcp_call(make_event, "ping", token=USER_SECRET)
+    legacy = mcp_call(make_event, "ping", token=LEGACY_OPS_TOKEN)
     assert missing["statusCode"] == 401
     assert wrong["statusCode"] == 401
     assert user["statusCode"] == 401
+    assert legacy["statusCode"] == 401
 
 
 def test_mcp_initialize_and_lists_tools(make_event):
@@ -217,7 +219,7 @@ def test_meeting_link_must_be_http(make_event):
     assert "http" in text
 
 
-def test_valid_ops_token_is_accepted(make_event):
-    response = mcp_call(make_event, "ping", token=OPS_TOKEN)
+def test_valid_user_mcp_token_is_accepted(make_event):
+    response = mcp_call(make_event, "ping", token=MCP_TOKEN)
     assert response["statusCode"] == 200
     assert json.loads(response["body"])["result"] == {}
