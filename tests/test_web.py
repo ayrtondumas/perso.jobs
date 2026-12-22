@@ -1,0 +1,249 @@
+from urllib.parse import urlencode
+
+from jobs.crypto import COOKIE_NAME, LOGIN_CSRF_COOKIE
+from jobs.domain import add_meeting, decide_job, post_job, update_status
+from jobs.handler import handler
+from jobs.store import get_store
+from conftest import OPS_TOKEN, USER_SECRET, cookie_value, login
+
+
+def _session_cookie(make_event):
+    response, session = login(make_event)
+    assert response["statusCode"] == 302
+    assert session
+    cookie = next(item for item in response["cookies"] if item.startswith(f"{COOKIE_NAME}="))
+    assert "Secure" in cookie
+    assert "HttpOnly" in cookie
+    assert "SameSite=Lax" in cookie
+    return session
+
+
+def _csrf_from_html(body: str) -> str:
+    marker = 'name="csrf" value="'
+    start = body.index(marker) + len(marker)
+    end = body.index('"', start)
+    return body[start:end]
+
+
+def test_login_page_and_bad_secret(make_event):
+    page = handler(make_event("GET", "/login"), None)
+    csrf = cookie_value(page, LOGIN_CSRF_COOKIE)
+    bad = handler(
+        make_event(
+            "POST",
+            "/login",
+            cookies=[f"{LOGIN_CSRF_COOKIE}={csrf}"],
+            body=urlencode({"csrf": csrf, "secret": "nope"}),
+        ),
+        None,
+    )
+    assert page["statusCode"] == 200
+    assert "Login secret" in page["body"]
+    assert bad["statusCode"] == 401
+    assert cookie_value(bad, COOKIE_NAME) in {None, ""}
+
+
+def test_website_rejects_missing_bad_cookie_and_ops_bearer(make_event):
+    missing = handler(make_event("GET", "/"), None)
+    bad = handler(make_event("GET", "/", cookies=[f"{COOKIE_NAME}=not-a-session"]), None)
+    bearer = handler(make_event("GET", "/", headers={"authorization": f"Bearer {OPS_TOKEN}"}), None)
+    post = handler(make_event("POST", "/jobs/abc/accept", body="csrf=x"), None)
+    assert missing["statusCode"] == 302
+    assert bad["statusCode"] == 302
+    assert bearer["statusCode"] == 302
+    assert post["statusCode"] == 401
+
+
+def test_csrf_required_on_login_accept_and_logout(make_event):
+    page = handler(make_event("GET", "/login"), None)
+    csrf = cookie_value(page, LOGIN_CSRF_COOKIE)
+    login_missing = handler(
+        make_event("POST", "/login", cookies=[f"{LOGIN_CSRF_COOKIE}={csrf}"], body=urlencode({"secret": USER_SECRET})),
+        None,
+    )
+    session = _session_cookie(make_event)
+    job = post_job({"title": "Role", "company": "Co", "url": "https://jobs.example.com/csrf"})
+    accept_missing = handler(
+        make_event("POST", f"/jobs/{job['id']}/accept", cookies=[f"{COOKIE_NAME}={session}"], body=""),
+        None,
+    )
+    logout_bad = handler(
+        make_event(
+            "POST",
+            "/logout",
+            cookies=[f"{COOKIE_NAME}={session}"],
+            body=urlencode({"csrf": "wrong"}),
+        ),
+        None,
+    )
+    assert login_missing["statusCode"] == 403
+    assert accept_missing["statusCode"] == 403
+    assert logout_bad["statusCode"] == 403
+
+
+def test_user_can_accept_and_reject_from_website(make_event):
+    session = _session_cookie(make_event)
+    accepted = post_job({"title": "Accept me", "company": "Co", "url": "https://jobs.example.com/accept"})
+    rejected = post_job({"title": "Reject me", "company": "Co", "url": "https://jobs.example.com/reject"})
+    board = handler(make_event("GET", "/", cookies=[f"{COOKIE_NAME}={session}"]), None)
+    csrf = _csrf_from_html(board["body"])
+    accept = handler(
+        make_event(
+            "POST",
+            f"/jobs/{accepted['id']}/accept",
+            cookies=[f"{COOKIE_NAME}={session}"],
+            body=urlencode({"csrf": csrf}),
+        ),
+        None,
+    )
+    reject = handler(
+        make_event(
+            "POST",
+            f"/jobs/{rejected['id']}/reject",
+            cookies=[f"{COOKIE_NAME}={session}"],
+            body=urlencode({"csrf": csrf}),
+        ),
+        None,
+    )
+    detail = handler(make_event("GET", f"/jobs/{accepted['id']}", cookies=[f"{COOKIE_NAME}={session}"]), None)
+    assert accept["statusCode"] == 302
+    assert reject["statusCode"] == 302
+    assert "accepted" in detail["body"]
+    assert "user" in detail["body"]
+
+
+def test_homepage_renders_kanban_board(make_event):
+    session = _session_cookie(make_event)
+    proposed = post_job(
+        {
+            "title": "Board Role",
+            "company": "Kanban Co",
+            "url": "https://jobs.example.com/board",
+            "location": "Remote",
+            "salary": "100k",
+        }
+    )
+    waiting = post_job({"title": "Waiting Role", "company": "Wait Co", "url": "https://jobs.example.com/wait"})
+    rejected = post_job({"title": "Nope Role", "company": "No Co", "url": "https://jobs.example.com/nope"})
+    decide_job(waiting["id"], "accepted", actor="user")
+    update_status(
+        {"job_id": waiting["id"], "status": "waiting_hr", "waiting_on": "recruiter", "note": "ping"},
+        actor="ops",
+    )
+    decide_job(rejected["id"], "rejected", actor="user")
+    board = handler(make_event("GET", "/", cookies=[f"{COOKIE_NAME}={session}"]), None)
+    body = board["body"]
+    assert board["statusCode"] == 200
+    assert "text/html" in board["headers"]["content-type"]
+    assert board["headers"]["content-security-policy"].startswith("default-src 'none'")
+    assert board["headers"]["x-content-type-options"] == "nosniff"
+    assert board["headers"]["x-frame-options"] == "DENY"
+    assert "class=\"board\"" in body
+    assert "data-status='proposed'" in body
+    assert "data-status='accepted'" in body
+    assert "data-status='waiting_hr'" in body
+    assert "Board Role" in body
+    assert "Kanban Co" in body
+    assert "Remote" in body
+    assert "100k" in body
+    assert "Accept" in body
+    assert "Reject" in body
+    assert "Waiting on recruiter" in body
+    assert "History and meetings" in body
+    assert f"/jobs/{proposed['id']}" in body
+    assert "<details class=\"rejected\">" in body
+    assert "Nope Role" in body
+    assert "cdn" not in body.lower()
+
+
+def test_calendar_shows_meetings_applied_and_status_events(make_event):
+    session = _session_cookie(make_event)
+    job = post_job({"title": "Calendar Role", "company": "Time Co", "url": "https://jobs.example.com/cal"})
+    decide_job(job["id"], "accepted", actor="user")
+    update_status({"job_id": job["id"], "status": "applied", "note": "sent"}, actor="ops")
+    update_status(
+        {"job_id": job["id"], "status": "waiting_interview", "waiting_on": "panel", "note": "booked"},
+        actor="ops",
+    )
+    add_meeting(
+        {
+            "job_id": job["id"],
+            "start": "2099-04-15T09:00:00Z",
+            "end": "2099-04-15T10:00:00Z",
+            "timezone": "Europe/Stockholm",
+            "title": "Panel interview",
+            "link": "https://meet.example.com/panel",
+            "participants": ["Sam", "Ri"],
+        },
+        actor="ops",
+    )
+    calendar = handler(
+        make_event("GET", "/calendar", cookies=[f"{COOKIE_NAME}={session}"], query={"month": "2099-04"}),
+        None,
+    )
+    current = handler(make_event("GET", "/calendar", cookies=[f"{COOKIE_NAME}={session}"]), None)
+    body = calendar["body"]
+    assert calendar["statusCode"] == 200
+    assert "2099-04" in body
+    assert "Previous" in body
+    assert "Next" in body
+    assert "month=2099-03" in body
+    assert "month=2099-05" in body
+    assert "Panel interview" in body
+    assert "event-meeting" in body
+    assert "Upcoming agenda" in body
+    assert "Europe/Stockholm" in body
+    assert "Sam, Ri" in body
+    assert "https://meet.example.com/panel" in body
+    assert "applied" in current["body"]
+    assert "accepted" in current["body"]
+    assert "waiting_interview" in current["body"]
+    assert "event-applied" in current["body"]
+    assert "Calendar Role" in current["body"]
+
+
+def test_html_escapes_job_text_and_blocks_unsafe_links(make_event):
+    session = _session_cookie(make_event)
+    job = post_job(
+        {
+            "title": "<script>alert(1)</script>",
+            "company": "Co & Sons",
+            "url": "https://jobs.example.com/xss",
+            "summary": "<img src=x onerror=alert(1)>",
+        }
+    )
+    store = get_store()
+    meta = store.get_item(f"JOB#{job['id']}", "META")
+    meta["url"] = "javascript:alert(1)"
+    store.put_item(meta)
+    index = store.get_item("JOBS", f"{meta['created_at']}#{job['id']}")
+    index["url"] = "javascript:alert(1)"
+    store.put_item(index)
+    board = handler(make_event("GET", "/", cookies=[f"{COOKIE_NAME}={session}"]), None)
+    detail = handler(make_event("GET", f"/jobs/{job['id']}", cookies=[f"{COOKIE_NAME}={session}"]), None)
+    assert "<script>alert(1)</script>" not in board["body"]
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in board["body"]
+    assert "Co &amp; Sons" in board["body"]
+    assert "javascript:alert(1)" in board["body"]
+    assert "href='javascript:alert(1)'" not in board["body"]
+    assert "<img src=x onerror=alert(1)>" not in detail["body"]
+    assert "&lt;img src=x onerror=alert(1)&gt;" in detail["body"]
+
+
+def test_logout_clears_session(make_event):
+    session = _session_cookie(make_event)
+    board = handler(make_event("GET", "/", cookies=[f"{COOKIE_NAME}={session}"]), None)
+    csrf = _csrf_from_html(board["body"])
+    response = handler(
+        make_event(
+            "POST",
+            "/logout",
+            cookies=[f"{COOKIE_NAME}={session}"],
+            body=urlencode({"csrf": csrf}),
+        ),
+        None,
+    )
+    assert response["statusCode"] == 302
+    assert response["headers"]["location"] == "/login"
+    cleared = next(item for item in response["cookies"] if item.startswith(f"{COOKIE_NAME}="))
+    assert "Max-Age=0" in cleared

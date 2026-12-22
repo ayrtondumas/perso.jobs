@@ -7,6 +7,27 @@ resource "aws_cloudwatch_log_group" "app" {
   retention_in_days = 14
 }
 
+resource "aws_dynamodb_table" "jobs" {
+  name         = "jobs-data"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "pk"
+  range_key    = "sk"
+
+  attribute {
+    name = "pk"
+    type = "S"
+  }
+
+  attribute {
+    name = "sk"
+    type = "S"
+  }
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
 data "aws_iam_policy_document" "assume" {
   statement {
     actions = ["sts:AssumeRole"]
@@ -22,6 +43,27 @@ data "aws_iam_policy_document" "app" {
   statement {
     actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
     resources = ["${aws_cloudwatch_log_group.app.arn}:*"]
+  }
+
+  statement {
+    actions = [
+      "dynamodb:GetItem",
+      "dynamodb:PutItem",
+      "dynamodb:UpdateItem",
+      "dynamodb:DeleteItem",
+      "dynamodb:Query",
+      "dynamodb:BatchGetItem",
+      "dynamodb:BatchWriteItem",
+      "dynamodb:TransactGetItems",
+      "dynamodb:TransactWriteItems",
+      "dynamodb:ConditionCheckItem",
+    ]
+    resources = [aws_dynamodb_table.jobs.arn]
+  }
+
+  statement {
+    actions   = ["ssm:GetParameter", "ssm:GetParameters"]
+    resources = ["arn:aws:ssm:${var.region}:${var.account_id}:parameter/jobs/*"]
   }
 }
 
@@ -54,6 +96,12 @@ resource "aws_lambda_function" "app" {
   source_code_hash = data.archive_file.app.output_base64sha256
   memory_size      = 256
   timeout          = 15
+
+  environment {
+    variables = {
+      TABLE_NAME = aws_dynamodb_table.jobs.name
+    }
+  }
 
   depends_on = [aws_cloudwatch_log_group.app, aws_iam_role_policy.app]
 }
