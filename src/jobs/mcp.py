@@ -9,6 +9,7 @@ from jobs.domain import (
     list_jobs,
     list_meetings,
     post_job,
+    set_required_fields,
     update_meeting,
     update_status,
 )
@@ -20,7 +21,7 @@ SERVER_INFO = {"name": "jobs", "version": "0.1.0"}
 TOOLS = [
     {
         "name": "post_job",
-        "description": "Post a job for the user to review. Always creates status proposed. Deduplicates on the normalized URL.",
+        "description": "Post a job for the user to review. Always creates status proposed. Deduplicates on the normalized URL. Optional required_fields are shown to the user on Accept; if this URL already exists as a proposed job with no required_fields, they are attached.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -31,13 +32,78 @@ TOOLS = [
                 "salary": {"type": "string"},
                 "summary": {"type": "string"},
                 "source": {"type": "string"},
+                "required_fields": {
+                    "type": "array",
+                    "description": "Fields the user must review before accepting. Prefill from the CV when possible. The user submits answers as application_fields on Accept.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "key": {
+                                "type": "string",
+                                "description": "Unique lowercase identifier, e.g. cover_letter or expected_salary.",
+                            },
+                            "label": {"type": "string", "description": "Human-readable label shown on the website."},
+                            "type": {
+                                "type": "string",
+                                "enum": ["text", "textarea", "number", "url", "select", "checkbox"],
+                                "description": "Input type. Defaults to text.",
+                            },
+                            "required": {
+                                "type": "boolean",
+                                "description": "Whether the user must fill this field to accept. Defaults to true.",
+                            },
+                            "prefill": {
+                                "description": "Default value from the user's CV. String for most types; boolean or boolean string for checkbox.",
+                            },
+                            "placeholder": {"type": "string"},
+                            "help_text": {"type": "string"},
+                            "options": {
+                                "type": "array",
+                                "items": {"type": "string"},
+                                "description": "Allowed values when type is select.",
+                            },
+                        },
+                        "required": ["key", "label"],
+                    },
+                },
             },
             "required": ["title", "company", "url"],
         },
     },
     {
+        "name": "set_required_fields",
+        "description": "Replace required_fields on a proposed job before the user accepts. Cannot accept, reject, or change the user's application_fields.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "job_id": {"type": "string"},
+                "required_fields": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "key": {"type": "string"},
+                            "label": {"type": "string"},
+                            "type": {
+                                "type": "string",
+                                "enum": ["text", "textarea", "number", "url", "select", "checkbox"],
+                            },
+                            "required": {"type": "boolean"},
+                            "prefill": {},
+                            "placeholder": {"type": "string"},
+                            "help_text": {"type": "string"},
+                            "options": {"type": "array", "items": {"type": "string"}},
+                        },
+                        "required": ["key", "label"],
+                    },
+                },
+            },
+            "required": ["job_id", "required_fields"],
+        },
+    },
+    {
         "name": "list_jobs",
-        "description": "List jobs, optionally filtered by status. Paginated.",
+        "description": "List jobs, optionally filtered by status. Paginated. Each job includes required_fields and the user's application_fields.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -49,7 +115,7 @@ TOOLS = [
     },
     {
         "name": "get_job",
-        "description": "Get a job with its full history and meetings.",
+        "description": "Get a job with its full history, meetings, required_fields, and the user's application_fields.",
         "inputSchema": {
             "type": "object",
             "properties": {"job_id": {"type": "string"}},
@@ -217,6 +283,7 @@ def _call_tool(params: dict[str, Any]) -> dict[str, Any]:
         return _tool_error("arguments must be an object")
     handlers = {
         "post_job": lambda: post_job(arguments, actor="ops"),
+        "set_required_fields": lambda: set_required_fields(arguments, actor="ops"),
         "list_jobs": lambda: list_jobs(arguments.get("status"), arguments.get("limit"), arguments.get("cursor")),
         "get_job": lambda: get_job(arguments.get("job_id")),
         "update_status": lambda: update_status(arguments, actor="ops"),
