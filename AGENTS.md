@@ -45,8 +45,8 @@ The server enforces this: MCP can only move a job that the user has accepted, ex
 ### MCP tools
 
 - `post_job`: title, company, URL, location, salary, summary, source. Always creates `proposed` unless `already_applied` is `true`, which logs status `applied` (and may promote an existing `proposed` job with the same URL). Deduplicates on the normalized URL.
-- `list_jobs`: filter by status, paginated
-- `get_job`: details, history and meetings
+- `list_jobs`: filter by status, paginated. Rejected jobs include `rejection_reason`.
+- `get_job`: details, history and meetings. Rejected jobs include `rejection_reason` on the job and in history.
 - `update_status`: new status, `waiting_on`, note
 - `add_meeting` / `update_meeting` / `cancel_meeting`: job, start, end, timezone, link, participants
 - `list_meetings`: upcoming first
@@ -55,7 +55,7 @@ Record every change with a timestamp and who made it (`ops` or `user`).
 
 ### Website
 
-- Suggested jobs (`proposed` status) with accept and reject buttons
+- Suggested jobs (`proposed` status) with accept and reject buttons. Reject asks for an optional reason (quick picks or free text) and stores `rejection_reason`.
 - Accepted jobs grouped by status
 - Calendar of upcoming meetings
 - History for each job

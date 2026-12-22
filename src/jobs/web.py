@@ -113,6 +113,14 @@ STATUS_TONE = {
 
 FINISHED_STATUSES = {"rejected", "declined", "closed"}
 KANBAN_COLUMNS = tuple(status for status in BOARD_COLUMNS if status != "proposed")
+REJECT_REASONS = (
+    "Too senior",
+    "Too junior",
+    "Wrong stack",
+    "Location / remote",
+    "Salary / comp",
+    "Company / domain",
+)
 MCP_ENDPOINT = "https://jobs.tonton.company/mcp"
 MCP_CONFIG_EXAMPLE = """{
   "mcpServers": {
@@ -574,7 +582,13 @@ def _job_post(event: dict[str, Any], session: dict[str, Any], path: str) -> dict
         return redirect(f"/jobs/{quote(job_id)}")
     decision = "accepted" if action == "accept" else "rejected"
     try:
-        decide_job(job_id, decision, actor="user", application_fields=submitted if decision == "accepted" else None)
+        decide_job(
+            job_id,
+            decision,
+            actor="user",
+            application_fields=submitted if decision == "accepted" else None,
+            rejection_reason=_rejection_reason_from_form(form) if decision == "rejected" else None,
+        )
     except FieldValidationError as exc:
         return _render_job_form_error(session, job_id, return_to, exc, submitted, editing=False)
     except AppError as exc:
@@ -614,6 +628,13 @@ def _application_fields_from_form(form: dict[str, str]) -> dict[str, str]:
         if key.startswith("field_"):
             values[key[6:]] = value
     return values
+
+
+def _rejection_reason_from_form(form: dict[str, str]) -> str:
+    custom = (form.get("rejection_reason") or "").strip()
+    if custom:
+        return custom
+    return (form.get("quick_reason") or "").strip()
 
 
 def _safe_return_path(value: str | None, job_id: str) -> str:
@@ -990,6 +1011,7 @@ def _job_card(
         bits.append(_waiting_tag(job["waiting_on"]))
     if status == "offer":
         bits.append(f"<div class='offer-line'>{icon('award')} Offer received</div>")
+    bits.append(_rejection_reason_html(job))
     bits.append(_safe_link(job.get("url"), "Job posting"))
     bits.append(
         f"<div><a class='card-link' href='/jobs/{quote(job['id'])}'>{icon('history')} History &amp; meetings</a></div>"
@@ -1215,6 +1237,7 @@ def _job_page(
           {waiting}
           {applied_line}
           {offer_line}
+          {_rejection_reason_html(job)}
           <p class="meta">{''.join(meta_bits)}</p>
           <p class="wrap">{html.escape(job.get('summary') or '')}</p>
           {_safe_link(job.get('url'), 'Job posting')}
@@ -1283,12 +1306,7 @@ def _decision_forms(
             f"<button class='button is-link is-fullwidth' type='submit' form='{accept_form_id}'>"
             f"{icon('check')} Accept</button>"
         )
-        reject = (
-            f"<form class='reject-form inline' method='post' action='/jobs/{job_id}/reject'>"
-            f"<input type='hidden' name='csrf' value='{csrf}'>"
-            f"<input type='hidden' name='next' value='{next_value}'>"
-            f"<button class='button is-danger is-outlined is-fullwidth danger' type='submit'>{icon('x')} Reject</button></form>"
-        )
+        reject = _reject_job_form(job, session, return_to)
         return (
             f"<div class='application-actions'>{accept_form}"
             f"<div class='actions'>{accept_button}{reject}</div></div>"
@@ -1299,13 +1317,44 @@ def _decision_forms(
         f"<input type='hidden' name='next' value='{next_value}'>"
         f"<button class='button is-link is-fullwidth' type='submit'>{icon('check')} Accept</button></form>"
     )
-    reject = (
-        f"<form class='reject-form inline' method='post' action='/jobs/{job_id}/reject'>"
+    reject = _reject_job_form(job, session, return_to)
+    return f"<div class='actions'>{accept}{reject}</div>"
+
+
+def _reject_job_form(job: dict[str, Any], session: dict[str, Any], return_to: str) -> str:
+    csrf = html.escape(session["csrf"], quote=True)
+    job_id = html.escape(job["id"], quote=True)
+    next_value = html.escape(return_to, quote=True)
+    reason_id = html.escape(f"reject-reason-{job['id']}", quote=True)
+    picks = "".join(
+        "<button class='button is-light' type='submit' name='quick_reason' "
+        f"value='{html.escape(reason, quote=True)}'>{html.escape(reason)}</button>"
+        for reason in REJECT_REASONS
+    )
+    return (
+        "<details class='reject-job'>"
+        f"<summary class='button is-danger is-outlined is-fullwidth danger'>{icon('x')} Reject</summary>"
+        "<p class='muted'>Why reject this job? A reason helps tune future searches. "
+        "You can also reject without a reason.</p>"
+        f"<form class='reject-form' method='post' action='/jobs/{job_id}/reject'>"
         f"<input type='hidden' name='csrf' value='{csrf}'>"
         f"<input type='hidden' name='next' value='{next_value}'>"
-        f"<button class='button is-danger is-outlined is-fullwidth danger' type='submit'>{icon('x')} Reject</button></form>"
+        f"<div class='reject-reasons'>{picks}</div>"
+        f"<div class='field'><label class='label' for='{reason_id}'>Other reason</label>"
+        f"<div class='control'><input class='input' id='{reason_id}' type='text' name='rejection_reason' "
+        "maxlength='500' placeholder='Other reason (e.g. too senior, wrong stack)...'></div></div>"
+        "<button class='button is-danger is-fullwidth' type='submit'>Reject</button>"
+        "</form></details>"
     )
-    return f"<div class='actions'>{accept}{reject}</div>"
+
+
+def _rejection_reason_html(job: dict[str, Any]) -> str:
+    if job.get("status") != "rejected":
+        return ""
+    reason = str(job.get("rejection_reason") or "").strip()
+    if not reason:
+        return ""
+    return f"<p class='rejection-reason wrap'>{icon('x')} Rejected: {html.escape(reason)}</p>"
 
 
 def _field_values(
