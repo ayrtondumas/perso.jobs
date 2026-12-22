@@ -113,6 +113,17 @@ STATUS_TONE = {
 
 FINISHED_STATUSES = {"rejected", "declined", "closed"}
 KANBAN_COLUMNS = tuple(status for status in BOARD_COLUMNS if status != "proposed")
+MCP_ENDPOINT = "https://jobs.tonton.company/mcp"
+MCP_CONFIG_EXAMPLE = """{
+  "mcpServers": {
+    "jobs": {
+      "url": "https://jobs.tonton.company/mcp",
+      "headers": {
+        "Authorization": "Bearer <your-token>"
+      }
+    }
+  }
+}"""
 
 
 def handle_web(event: dict[str, Any], method: str, path: str) -> dict[str, Any]:
@@ -157,6 +168,8 @@ def handle_web(event: dict[str, Any], method: str, path: str) -> dict[str, Any]:
 
 def _authenticated(event: dict[str, Any], method: str, path: str, session: dict[str, Any]) -> dict[str, Any]:
     if path == "/" and method == "GET":
+        if _show_onboarding(event):
+            return html_response(200, _onboarding_page(session))
         return html_response(200, _board_page(session, notice=_deleted_notice(event)))
     if path == "/suggested" and method == "GET":
         return html_response(200, _suggested_page(session, notice=_deleted_notice(event)))
@@ -689,6 +702,131 @@ def _proposed_banner(count: int) -> str:
         f"<p>{count} suggested {noun} {verb} waiting for review. "
         f"<a href='/suggested'>Open the Suggested inbox</a></p></div>"
     )
+
+
+def _user_has_jobs() -> bool:
+    return any(jobs_by_status().values())
+
+
+def _has_active_mcp_token(user_id: str) -> bool:
+    return any(item.get("status") == "active" for item in list_mcp_tokens(user_id))
+
+
+def _show_onboarding(event: dict[str, Any]) -> bool:
+    query = query_of(event)
+    if query.get("board") == "1" or query.get("deleted") == "1":
+        return False
+    return not _user_has_jobs()
+
+
+def _onboarding_step(
+    number: int,
+    title: str,
+    body: str,
+    *,
+    state: str,
+    badge_class: str = "",
+    badge_text: str = "",
+) -> str:
+    badge_html = ""
+    if badge_text:
+        badge_html = (
+            f"<span class='tag is-rounded {html.escape(badge_class, quote=True)}'>"
+            f"{html.escape(badge_text)}</span>"
+        )
+    return (
+        f"<li class='box onboarding-step {html.escape(state, quote=True)}' data-step='{number}'>"
+        f"<div class='onboarding-step-head'>"
+        f"<span class='onboarding-step-num' aria-hidden='true'>{number}</span>"
+        f"<h2 class='title is-5'>{html.escape(title)}</h2>"
+        f"{badge_html}</div>"
+        f"{body}</li>"
+    )
+
+
+def _onboarding_page(session: dict[str, Any]) -> str:
+    has_token = _has_active_mcp_token(session["user_id"])
+    endpoint = html.escape(MCP_ENDPOINT)
+    snippet = html.escape(MCP_CONFIG_EXAMPLE)
+    if has_token:
+        step1_state = "is-done"
+        step1_badge_class = "is-success is-light"
+        step1_badge_text = "Done"
+        step1_body = (
+            "<p class='muted'>Your MCP token is ready. Keep it private; it is shown only once when you create it.</p>"
+            "<p class='onboarding-step-action'>"
+            f"<a class='button' href='/tokens'>{icon('key')} Manage MCP tokens</a></p>"
+        )
+        step2_state = "is-current"
+        step2_badge_class = "is-primary is-light"
+        step2_badge_text = "Next"
+    else:
+        step1_state = "is-current"
+        step1_badge_class = "is-primary is-light"
+        step1_badge_text = "Start here"
+        step1_body = (
+            "<p class='muted'>Create a personal Bearer token on the MCP Tokens page. "
+            "The token works only on <code>/mcp</code> and only for your jobs.</p>"
+            "<p class='onboarding-step-action'>"
+            f"<a class='button is-primary' href='/tokens'>{icon('key')} Create MCP token</a></p>"
+        )
+        step2_state = "is-upcoming"
+        step2_badge_class = ""
+        step2_badge_text = ""
+    step2_body = (
+        "<p class='muted'>jobs.tonton.company works with an MCP agent or client over Streamable HTTP. "
+        "Point your client at this endpoint and send your token as a Bearer header.</p>"
+        "<dl class='onboarding-config'>"
+        "<div><dt>Endpoint</dt>"
+        f"<dd><code>{endpoint}</code></dd></div>"
+        "<div><dt>Header</dt>"
+        "<dd><code>Authorization: Bearer &lt;your-token&gt;</code></dd></div>"
+        "</dl>"
+        "<p class='muted onboarding-snippet-label'>Example client config</p>"
+        f"<pre class='onboarding-snippet'><code>{snippet}</code></pre>"
+    )
+    step3_body = (
+        "<p class='muted'>Once your agent posts a job through MCP, it lands in "
+        "<a href='/suggested'>Suggested</a> for you to accept or reject. "
+        "Accepted jobs appear on the Kanban board and Calendar.</p>"
+        "<p class='onboarding-step-action'>"
+        f"<a class='button' href='/suggested'>{icon('inbox')} Open Suggested</a></p>"
+    )
+    steps = "".join(
+        [
+            _onboarding_step(
+                1,
+                "Create your MCP token",
+                step1_body,
+                state=step1_state,
+                badge_class=step1_badge_class,
+                badge_text=step1_badge_text,
+            ),
+            _onboarding_step(
+                2,
+                "Connect your MCP client",
+                step2_body,
+                state=step2_state,
+                badge_class=step2_badge_class,
+                badge_text=step2_badge_text,
+            ),
+            _onboarding_step(3, "Review your first suggested job", step3_body, state="is-upcoming"),
+        ]
+    )
+    body = f"""
+    <div class="onboarding-page">
+      <div class="onboarding-hero">
+        <p class="onboarding-kicker">{icon("briefcase", 18)} First-time setup</p>
+        <h1 class="title is-3">Welcome to Jobs Tracker</h1>
+        <p class="muted page-lead">Connect an MCP agent to start receiving suggested jobs.
+        You review each role on this website, then track applications on the board and calendar.</p>
+      </div>
+      <ol class="onboarding-steps">{steps}</ol>
+      <p class="onboarding-skip muted">Want to look around first?
+        <a href="/?board=1">View the empty board</a></p>
+    </div>
+    """
+    return _page("Welcome", body, session, active="board")
 
 
 def _board_page(session: dict[str, Any], notice: str = "") -> str:
