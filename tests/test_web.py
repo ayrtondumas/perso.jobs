@@ -151,7 +151,7 @@ def test_homepage_renders_kanban_board(make_event):
     assert "Waiting on recruiter" in body
     assert "History and meetings" in body
     assert f"/jobs/{proposed['id']}" in body
-    assert "<details class=\"rejected\">" in body
+    assert "<details class=\"rejected\"" in body
     assert "Nope Role" in body
     assert "cdn" not in body.lower()
 
@@ -228,6 +228,78 @@ def test_html_escapes_job_text_and_blocks_unsafe_links(make_event):
     assert "href='javascript:alert(1)'" not in board["body"]
     assert "<img src=x onerror=alert(1)>" not in detail["body"]
     assert "&lt;img src=x onerror=alert(1)&gt;" in detail["body"]
+
+
+def test_pages_include_mobile_viewport_and_responsive_layout(make_event):
+    login_page = handler(make_event("GET", "/login"), None)
+    login_body = login_page["body"]
+    session = _session_cookie(make_event)
+    job = post_job(
+        {
+            "title": "Mobile Role With A Very Long Title That Should Wrap Cleanly",
+            "company": "Narrow Screen Company",
+            "url": "https://jobs.example.com/very/long/path/that/should/wrap/on/phones",
+            "location": "Stockholm",
+            "salary": "Competitive",
+            "summary": "A long summary that should wrap instead of forcing horizontal overflow on a phone.",
+        }
+    )
+    decide_job(job["id"], "accepted", actor="user")
+    update_status({"job_id": job["id"], "status": "applied", "note": "sent"}, actor="ops")
+    add_meeting(
+        {
+            "job_id": job["id"],
+            "start": "2099-04-15T09:00:00Z",
+            "end": "2099-04-15T10:00:00Z",
+            "timezone": "Europe/Stockholm",
+            "title": "Mobile interview",
+            "link": "https://meet.example.com/mobile",
+            "participants": ["Alex"],
+        },
+        actor="ops",
+    )
+    proposed = post_job(
+        {
+            "title": "Proposed Mobile Role",
+            "company": "Touch Co",
+            "url": "https://jobs.example.com/proposed-mobile",
+        }
+    )
+    board = handler(make_event("GET", "/", cookies=[f"{COOKIE_NAME}={session}"]), None)
+    calendar = handler(
+        make_event("GET", "/calendar", cookies=[f"{COOKIE_NAME}={session}"], query={"month": "2099-04"}),
+        None,
+    )
+    detail = handler(make_event("GET", f"/jobs/{job['id']}", cookies=[f"{COOKIE_NAME}={session}"]), None)
+    pages = (login_body, board["body"], calendar["body"], detail["body"])
+    for body in pages:
+        assert "name='viewport'" in body
+        assert "width=device-width, initial-scale=1" in body
+        assert "@media (max-width: 800px)" in body
+        assert "min-height:var(--tap)" in body
+        assert "--tap:44px" in body
+        assert "overflow-wrap:anywhere" in body
+        assert "overflow-x: hidden" in body
+        assert "header nav a, header nav button" in body
+        assert "font-size:16px" in body
+        assert "cdn" not in body.lower()
+        assert "https://cdn" not in body.lower()
+    assert "font-size:16px" in login_body
+    assert "input[type=password]" in login_body
+    assert "class='status-jumps'" in board["body"]
+    assert "href='#status-proposed'" in board["body"]
+    assert "id='status-proposed'" in board["body"]
+    assert "id=\"status-rejected\"" in board["body"] or "id='status-rejected'" in board["body"]
+    assert "Proposed Mobile Role" in board["body"]
+    assert f"/jobs/{proposed['id']}" in board["body"]
+    assert "class=\"month-wrap\"" in calendar["body"]
+    assert "day-events" in calendar["body"]
+    assert "day-dots" in calendar["body"]
+    assert "Mobile interview" in calendar["body"]
+    assert "Upcoming agenda" in calendar["body"]
+    assert "job-detail" in detail["body"]
+    assert "back-link" in detail["body"]
+    assert "https://jobs.example.com/very/long/path/that/should/wrap/on/phones" in detail["body"]
 
 
 def test_logout_clears_session(make_event):
