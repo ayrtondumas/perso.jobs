@@ -135,9 +135,17 @@ def test_homepage_renders_kanban_board(make_event):
     body = board["body"]
     assert board["statusCode"] == 200
     assert "text/html" in board["headers"]["content-type"]
-    assert board["headers"]["content-security-policy"].startswith("default-src 'none'")
+    csp = board["headers"]["content-security-policy"]
+    assert csp.startswith("default-src 'none'")
+    assert "style-src 'self'" in csp
+    assert "unsafe-inline" not in csp
+    assert "unsafe-eval" not in csp
+    assert "https:" not in csp
     assert board["headers"]["x-content-type-options"] == "nosniff"
     assert board["headers"]["x-frame-options"] == "DENY"
+    assert "pui-card" in body
+    assert "pui-btn" in body
+    assert "<svg" in body
     assert "class=\"board\"" in body
     assert "data-status='proposed'" in body
     assert "data-status='accepted'" in body
@@ -271,21 +279,29 @@ def test_pages_include_mobile_viewport_and_responsive_layout(make_event):
         None,
     )
     detail = handler(make_event("GET", f"/jobs/{job['id']}", cookies=[f"{COOKIE_NAME}={session}"]), None)
+    css = handler(make_event("GET", "/static/app.css"), None)
     pages = (login_body, board["body"], calendar["body"], detail["body"])
     for body in pages:
         assert "name='viewport'" in body
         assert "width=device-width, initial-scale=1" in body
-        assert "@media (max-width: 800px)" in body
-        assert "min-height:var(--tap)" in body
-        assert "--tap:44px" in body
-        assert "overflow-wrap:anywhere" in body
-        assert "overflow-x: hidden" in body
-        assert "header nav a, header nav button" in body
-        assert "font-size:16px" in body
+        assert "href='/static/perfectui.css'" in body
+        assert "href='/static/app.css'" in body
+        assert "pui-btn" in body or "pui-card" in body
+        assert "<style>" not in body
         assert "cdn" not in body.lower()
         assert "https://cdn" not in body.lower()
-    assert "font-size:16px" in login_body
-    assert "input[type=password]" in login_body
+        assert "unsafe-inline" not in body
+    stylesheet = css["body"]
+    assert css["statusCode"] == 200
+    assert "@media (max-width: 800px)" in stylesheet
+    assert "min-height: var(--tap)" in stylesheet
+    assert "--tap: 44px" in stylesheet
+    assert "overflow-wrap: anywhere" in stylesheet
+    assert "overflow-x: hidden" in stylesheet
+    assert "header nav a, header nav button" in stylesheet
+    assert "font-size: 16px" in stylesheet
+    assert 'type="password"' in login_body
+    assert "pui-input" in login_body
     assert "class='status-jumps'" in board["body"]
     assert "href='#status-proposed'" in board["body"]
     assert "id='status-proposed'" in board["body"]

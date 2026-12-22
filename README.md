@@ -5,6 +5,9 @@ Job-search tracker for `jobs.tonton.company`: an MCP server for a bot and a priv
 - `GET /health` is public.
 - `POST /mcp` is the Streamable HTTP MCP server for the ops bot (`Authorization: Bearer` with `/jobs/ops-token`).
 - `/` is the private website: Kanban board, job history, and a month calendar of meetings and application events. Login uses `/jobs/user-secret`.
+- `/static/perfectui.css` and `/static/app.css` are vendored stylesheets served by the Lambda.
+
+The website UI uses Perfect UI `@chrissgon/perfectui@1.0.0` (MIT, https://perfectui.dev), vendored as `src/jobs/static/perfectui.css`. The overlay script is not used. See `src/jobs/static/README.md`.
 
 ```bash
 uv run pytest -q
