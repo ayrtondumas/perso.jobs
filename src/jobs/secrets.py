@@ -3,11 +3,8 @@ import os
 GOOGLE_CLIENT_ID_PARAM = "/jobs/auth/google/client"
 GOOGLE_CLIENT_SECRET_PARAM = "/jobs/auth/google/secret"
 SESSION_SECRET_PARAM = "/jobs/session-secret"
-USER_SECRET_PARAM = "/jobs/user-secret"
-OWNER_EMAIL_PARAM = "/jobs/owner-email"
 
 _cache: dict[str, str] = {}
-_MISSING = object()
 
 
 class SecretNotFound(Exception):
@@ -27,18 +24,6 @@ def get_secret(name: str) -> str:
     return value
 
 
-def get_optional_secret(name: str) -> str | None:
-    cached = _cache.get(name, _MISSING)
-    if cached is _MISSING:
-        try:
-            value = _fetch(name)
-        except SecretNotFound:
-            return None
-        _cache[name] = value
-        return value
-    return cached  # type: ignore[return-value]
-
-
 def google_client_id() -> str:
     return get_secret(GOOGLE_CLIENT_ID_PARAM)
 
@@ -48,18 +33,7 @@ def google_client_secret() -> str:
 
 
 def session_secret() -> str:
-    value = get_optional_secret(SESSION_SECRET_PARAM)
-    if value:
-        return value
-    return get_secret(USER_SECRET_PARAM)
-
-
-def owner_email() -> str | None:
-    value = get_optional_secret(OWNER_EMAIL_PARAM)
-    if not value:
-        return None
-    text = value.strip()
-    return text or None
+    return get_secret(SESSION_SECRET_PARAM)
 
 
 def _fetch(name: str) -> str:

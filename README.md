@@ -16,10 +16,9 @@ The Lambda reads these SSM parameters in `eu-north-1` at runtime:
 
 - `/jobs/auth/google/client`
 - `/jobs/auth/google/secret`
-- `/jobs/session-secret` (falls back to `/jobs/user-secret` if unset)
-- `/jobs/owner-email` (optional; first matching verified Google login migrates legacy single-user data)
+- `/jobs/session-secret`
 
-Create or rotate them with `scripts/create-secrets.sh`. Provide `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in the environment. `OWNER_EMAIL` is optional. The script never prints secret values.
+Create or rotate them with `scripts/create-secrets.sh`. Provide `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in the environment. The script never prints secret values. `/jobs/session-secret` must exist in SSM before the Lambda can sign sessions.
 
 Google Cloud OAuth redirect URI:
 

@@ -6,10 +6,9 @@ from jobs.oauth import pkce_challenge
 from jobs.secrets import (
     GOOGLE_CLIENT_ID_PARAM,
     GOOGLE_CLIENT_SECRET_PARAM,
-    OWNER_EMAIL_PARAM,
     SESSION_SECRET_PARAM,
-    USER_SECRET_PARAM,
     clear_cache,
+    session_secret,
 )
 from jobs.store import get_store
 from conftest import (
@@ -18,7 +17,6 @@ from conftest import (
     TEST_EMAIL,
     TEST_NAME,
     TEST_USER_ID,
-    USER_SECRET,
     cookie_value,
     login,
 )
@@ -28,8 +26,6 @@ def test_google_oauth_ssm_parameter_paths():
     assert GOOGLE_CLIENT_ID_PARAM == "/jobs/auth/google/client"
     assert GOOGLE_CLIENT_SECRET_PARAM == "/jobs/auth/google/secret"
     assert SESSION_SECRET_PARAM == "/jobs/session-secret"
-    assert USER_SECRET_PARAM == "/jobs/user-secret"
-    assert OWNER_EMAIL_PARAM == "/jobs/owner-email"
 
 
 def test_google_start_sets_pkce_state_and_nonce(make_event):
@@ -109,12 +105,18 @@ def test_google_callback_signs_in_verified_user(make_event):
     assert profile["user_id"] == TEST_USER_ID
 
 
-def test_session_secret_falls_back_to_user_secret(make_event, runtime):
-    runtime.pop(SESSION_SECRET_PARAM)
+def test_session_secret_reads_session_secret_parameter(make_event, runtime):
     clear_cache()
     start = handler(make_event("GET", "/auth/google/start"), None)
     cookie = cookie_value(start, OAUTH_COOKIE)
-    stored = read_oauth_state(USER_SECRET, cookie)
+    stored = read_oauth_state(SESSION_SECRET, cookie)
+    assert session_secret() == SESSION_SECRET
     assert start["statusCode"] == 302
     assert stored
     assert stored["state"]
+
+    runtime.pop(SESSION_SECRET_PARAM)
+    clear_cache()
+    missing = handler(make_event("GET", "/auth/google/start"), None)
+    assert missing["statusCode"] == 302
+    assert missing["headers"]["location"] == "/login?error=signin_failed"

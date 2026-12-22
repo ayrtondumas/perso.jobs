@@ -2,7 +2,7 @@ import json
 
 from jobs.domain import decide_job
 from jobs.handler import handler
-from conftest import LEGACY_OPS_TOKEN, MCP_TOKEN, USER_SECRET, mcp_call, mcp_tool
+from conftest import LEGACY_OPS_TOKEN, MCP_TOKEN, SESSION_SECRET, mcp_call, mcp_tool
 
 
 def _post(make_event, **overrides):
@@ -21,14 +21,14 @@ def _post(make_event, **overrides):
     return parsed
 
 
-def test_mcp_rejects_missing_wrong_user_secret_and_legacy_ops_token(make_event):
+def test_mcp_rejects_missing_wrong_session_secret_and_legacy_ops_token(make_event):
     missing = handler(make_event("POST", "/mcp", body={"jsonrpc": "2.0", "id": 1, "method": "ping"}), None)
     wrong = mcp_call(make_event, "ping", token="wrong-token")
-    user = mcp_call(make_event, "ping", token=USER_SECRET)
+    session = mcp_call(make_event, "ping", token=SESSION_SECRET)
     legacy = mcp_call(make_event, "ping", token=LEGACY_OPS_TOKEN)
     assert missing["statusCode"] == 401
     assert wrong["statusCode"] == 401
-    assert user["statusCode"] == 401
+    assert session["statusCode"] == 401
     assert legacy["statusCode"] == 401
 
 

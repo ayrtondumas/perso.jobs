@@ -14,9 +14,7 @@ from jobs.oauth import clear_jwks_cache
 from jobs.secrets import (
     GOOGLE_CLIENT_ID_PARAM,
     GOOGLE_CLIENT_SECRET_PARAM,
-    OWNER_EMAIL_PARAM,
     SESSION_SECRET_PARAM,
-    USER_SECRET_PARAM,
     SecretNotFound,
     clear_cache,
 )
@@ -24,10 +22,8 @@ from jobs.store import get_store, reset_store
 from jobs.tenant import reset_user_id, set_user_id
 
 SESSION_SECRET = "session-test-secret-value-32bytes"
-USER_SECRET = "user-test-secret-value-32bytes"
 GOOGLE_CLIENT_ID = "google-client-id.apps.example"
 GOOGLE_CLIENT_SECRET = "google-client-secret-value"
-OWNER_EMAIL = "owner@example.com"
 TEST_USER_ID = "google-sub-user-1"
 TEST_EMAIL = "user@example.com"
 TEST_NAME = "Test User"
@@ -183,10 +179,8 @@ def runtime(monkeypatch):
     GOOGLE_MOCK["token_error"] = False
     secrets = {
         SESSION_SECRET_PARAM: SESSION_SECRET,
-        USER_SECRET_PARAM: USER_SECRET,
         GOOGLE_CLIENT_ID_PARAM: GOOGLE_CLIENT_ID,
         GOOGLE_CLIENT_SECRET_PARAM: GOOGLE_CLIENT_SECRET,
-        OWNER_EMAIL_PARAM: OWNER_EMAIL,
     }
 
     def fetch(name):

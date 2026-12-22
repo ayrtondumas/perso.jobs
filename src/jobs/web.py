@@ -7,7 +7,6 @@ from jobs.accounts import (
     TokenError,
     create_mcp_token,
     list_mcp_tokens,
-    maybe_migrate_owner,
     revoke_mcp_token,
     upsert_profile,
 )
@@ -241,11 +240,6 @@ def _google_callback(event: dict[str, Any]) -> dict[str, Any]:
         tokens = exchange_code(event=event, code=code, code_verifier=stored["code_verifier"])
         identity = identity_from_tokens(tokens, stored["nonce"])
         upsert_profile(user_id=identity["user_id"], email=identity["email"], name=identity["name"])
-        maybe_migrate_owner(
-            user_id=identity["user_id"],
-            email=identity["email"],
-            email_verified=True,
-        )
     except OAuthError as exc:
         error = exc.code if exc.code in LOGIN_ERRORS else "signin_failed"
         return redirect(f"/login?error={error}", cookies=[clear_oauth])

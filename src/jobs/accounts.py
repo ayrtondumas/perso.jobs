@@ -6,8 +6,6 @@ from typing import Any
 from jobs import clock
 from jobs.crypto import new_token, sha256_hex
 from jobs.keys import (
-    MIGRATION_PK,
-    MIGRATION_SK,
     PROFILE_SK,
     TOKEN_SK,
     tenant_pk,
@@ -15,25 +13,11 @@ from jobs.keys import (
     user_token_prefix,
     user_token_sk,
 )
-from jobs.secrets import owner_email
 from jobs.store import get_store
 
 MAX_TOKEN_LABEL = 80
 MAX_ACTIVE_TOKENS = 20
 TOKEN_PREFIX_LEN = 10
-LEGACY_STATUSES = (
-    "proposed",
-    "accepted",
-    "rejected",
-    "applied",
-    "waiting_confirmation",
-    "waiting_hr",
-    "waiting_interview",
-    "waiting_decision",
-    "offer",
-    "declined",
-    "closed",
-)
 
 
 class TokenError(Exception):
@@ -58,52 +42,6 @@ def upsert_profile(*, user_id: str, email: str, name: str) -> dict[str, Any]:
     }
     store.put_item(item)
     return item
-
-
-def maybe_migrate_owner(*, user_id: str, email: str, email_verified: bool) -> bool:
-    if not email_verified:
-        return False
-    configured = owner_email()
-    if not configured or email.lower() != configured.lower():
-        return False
-    return migrate_legacy_data(user_id)
-
-
-def migrate_legacy_data(user_id: str) -> bool:
-    store = get_store()
-    sentinel = store.get_item(MIGRATION_PK, MIGRATION_SK)
-    if sentinel and sentinel.get("status") == "done":
-        return False
-    if sentinel and sentinel.get("user_id") not in (None, "", user_id):
-        return False
-    if not sentinel:
-        claimed = store.put_if_absent(
-            {
-                "pk": MIGRATION_PK,
-                "sk": MIGRATION_SK,
-                "status": "in_progress",
-                "user_id": user_id,
-                "started_at": clock.isoformat(),
-            }
-        )
-        if not claimed:
-            sentinel = store.get_item(MIGRATION_PK, MIGRATION_SK)
-            if sentinel and sentinel.get("status") == "done":
-                return False
-            if sentinel and sentinel.get("user_id") not in (None, "", user_id):
-                return False
-    _copy_legacy_items(user_id)
-    _delete_legacy_items()
-    store.put_item(
-        {
-            "pk": MIGRATION_PK,
-            "sk": MIGRATION_SK,
-            "status": "done",
-            "user_id": user_id,
-            "migrated_at": clock.isoformat(),
-        }
-    )
-    return True
 
 
 def create_mcp_token(user_id: str, label: str) -> dict[str, Any]:
@@ -198,79 +136,3 @@ def _public_token(item: dict[str, Any]) -> dict[str, Any]:
         "revoked_at": revoked_at,
         "status": "revoked" if revoked_at else "active",
     }
-
-
-def _copy_legacy_items(user_id: str) -> None:
-    store = get_store()
-    dest_pk = tenant_pk(user_id)
-    jobs = store.query_all("JOBS")
-    job_ids: list[str] = []
-    for item in jobs:
-        job_id = item.get("id")
-        if isinstance(job_id, str) and job_id:
-            job_ids.append(job_id)
-            _copy_item(item, dest_pk, f"JOBS#{item['sk']}")
-    for status in LEGACY_STATUSES:
-        for item in store.query_all(f"STATUS#{status}"):
-            _copy_item(item, dest_pk, f"STATUS#{status}#{item['sk']}")
-    for item in store.query_all("MEETINGS"):
-        _copy_item(item, dest_pk, f"MEETINGS#{item['sk']}")
-    for item in store.query_all("EVENTS"):
-        _copy_item(item, dest_pk, f"EVENTS#{item['sk']}")
-    seen: set[str] = set()
-    for job_id in job_ids:
-        if job_id in seen:
-            continue
-        seen.add(job_id)
-        for item in store.query_all(f"JOB#{job_id}"):
-            sk = item.get("sk") or ""
-            if sk == "META":
-                dest_sk = f"JOB#{job_id}"
-                normalized = item.get("normalized_url")
-                if isinstance(normalized, str) and normalized:
-                    lock = store.get_item(f"URL#{normalized}", "LOCK")
-                    if lock:
-                        existing = store.get_item(dest_pk, f"URL#{normalized}")
-                        if not existing or existing.get("job_id") == job_id:
-                            _copy_item(lock, dest_pk, f"URL#{normalized}")
-            elif sk.startswith("HIST#"):
-                dest_sk = f"JOB#{job_id}#{sk}"
-            elif sk.startswith("MEET#"):
-                dest_sk = f"JOB#{job_id}#{sk}"
-            else:
-                dest_sk = f"JOB#{job_id}#{sk}"
-            existing_job = store.get_item(dest_pk, f"JOB#{job_id}")
-            if sk == "META" and existing_job and existing_job.get("id") not in (None, job_id):
-                continue
-            _copy_item(item, dest_pk, dest_sk)
-
-
-def _delete_legacy_items() -> None:
-    store = get_store()
-    jobs = store.query_all("JOBS")
-    job_ids = [item["id"] for item in jobs if item.get("id")]
-    for item in jobs:
-        store.delete_item(item["pk"], item["sk"])
-        normalized = item.get("normalized_url")
-        if isinstance(normalized, str) and normalized:
-            store.delete_item(f"URL#{normalized}", "LOCK")
-    for status in LEGACY_STATUSES:
-        for item in store.query_all(f"STATUS#{status}"):
-            store.delete_item(item["pk"], item["sk"])
-    for item in store.query_all("MEETINGS"):
-        store.delete_item(item["pk"], item["sk"])
-    for item in store.query_all("EVENTS"):
-        store.delete_item(item["pk"], item["sk"])
-    for job_id in job_ids:
-        meta = store.get_item(f"JOB#{job_id}", "META")
-        if meta and meta.get("normalized_url"):
-            store.delete_item(f"URL#{meta['normalized_url']}", "LOCK")
-        for item in store.query_all(f"JOB#{job_id}"):
-            store.delete_item(item["pk"], item["sk"])
-
-
-def _copy_item(item: dict[str, Any], pk: str, sk: str) -> None:
-    copied = dict(item)
-    copied["pk"] = pk
-    copied["sk"] = sk
-    get_store().put_item(copied)

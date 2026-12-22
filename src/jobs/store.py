@@ -19,13 +19,6 @@ class MemoryStore:
         stored = copy.deepcopy(item)
         self._items[(stored["pk"], stored["sk"])] = stored
 
-    def put_if_absent(self, item: dict[str, Any]) -> bool:
-        key = (item["pk"], item["sk"])
-        if key in self._items:
-            return False
-        self.put_item(item)
-        return True
-
     def delete_item(self, pk: str, sk: str) -> None:
         self._items.pop((pk, sk), None)
 
@@ -98,17 +91,6 @@ class DynamoStore:
 
     def put_item(self, item: dict[str, Any]) -> None:
         self._table.put_item(Item=item)
-
-    def put_if_absent(self, item: dict[str, Any]) -> bool:
-        from botocore.exceptions import ClientError
-
-        try:
-            self._table.put_item(Item=item, ConditionExpression="attribute_not_exists(pk)")
-            return True
-        except ClientError as exc:
-            if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
-                return False
-            raise
 
     def delete_item(self, pk: str, sk: str) -> None:
         self._table.delete_item(Key={"pk": pk, "sk": sk})
