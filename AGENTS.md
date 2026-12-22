@@ -28,9 +28,9 @@ You build and maintain the backend, MCP server and website for a job-search trac
 One Lambda behind the API, one DynamoDB table, two separate ways in:
 
 1. `/mcp`: MCP server (Streamable HTTP). Each signed-in user creates a personal Bearer token on the website. Tokens are stored as SHA-256 hashes and scoped to that user.
-2. `/`: website for any Google account with a verified email. Google OAuth 2.0 / OIDC with PKCE, secure HttpOnly session cookie, CSRF protection on changes.
+2. `/`: website for any Google account with a verified email, or an email + password account. Google OAuth 2.0 / OIDC with PKCE, password signup/login with scrypt, secure HttpOnly session cookie, CSRF protection on changes.
 
-An MCP token must not work on the website, and the MCP must have no way to accept or reject a job. Only the signed-in user does that, on the website. Jobs, meetings, history and URL deduplication are partitioned by Google `sub` (`USER#<user_id>`).
+An MCP token must not work on the website, and the MCP must have no way to accept or reject a job. Only the signed-in user does that, on the website. Jobs, meetings, history and URL deduplication are partitioned by `user_id` (`USER#<user_id>`): Google `sub` or `local_<uuid>`. Password accounts are never auto-linked to a Google tenant.
 
 ### Job statuses
 
@@ -59,6 +59,7 @@ Record every change with a timestamp and who made it (`ops` or `user`).
 - Accepted jobs grouped by status
 - Calendar of upcoming meetings
 - History for each job
+- Permanent delete of a job from the job page. Website only, CSRF-protected. MCP has no delete tool.
 
 Escape all job text and allow only `http` and `https` links: it comes from scraped pages.
 

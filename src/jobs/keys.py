@@ -4,6 +4,7 @@ from jobs.tenant import user_pk
 
 PROFILE_SK = "PROFILE"
 TOKEN_SK = "META"
+AUTH_SK = "AUTH"
 
 
 def job_sk(job_id: str) -> str:
@@ -66,6 +67,10 @@ def events_prefix(day_prefix: str | None = None) -> str:
 
 def token_lookup_pk(token_hash: str) -> str:
     return f"TOKEN#{token_hash}"
+
+
+def email_auth_pk(email: str) -> str:
+    return f"EMAIL#{email}"
 
 
 def user_token_sk(token_id: str) -> str:
