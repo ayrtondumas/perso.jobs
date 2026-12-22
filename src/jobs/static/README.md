@@ -1,13 +1,13 @@
 # Vendored static assets
 
-`perfectui.css` is the unmodified stylesheet from
-[`@chrissgon/perfectui@1.0.0`](https://www.npmjs.com/package/@chrissgon/perfectui)
-(`dist/perfectui.css`).
+`bulma.min.css` is the unmodified stylesheet from
+[`bulma@1.0.4`](https://www.npmjs.com/package/bulma)
+(`css/bulma.min.css`).
 
-- Source: https://github.com/chrissgon/perfectui
-- Homepage: https://perfectui.dev
-- License: MIT (`perfectui.LICENSE`, Copyright (c) 2022 Christopher Gonçalves)
-- SHA-256: `ad43ec726bc5b9fa12c477743498b5467d37dc6b120fe760e1ab05c26f5bd687`
+- Source: https://github.com/jgthms/bulma
+- Homepage: https://bulma.io
+- License: MIT (`bulma.LICENSE`, Copyright (c) 2023 Jeremy Thomas)
+- SHA-256: `67fa26df1ca9e95d8f2adc7c04fa1b15fa3d24257470ebc10cc68b9aab914bee`
 
-The overlay JavaScript is not vendored: this site uses only Perfect UI's CSS
-components (buttons, cards, chips, badges, inputs, accordion, timeline).
+Bulma is CSS-only. This site loads the vendored file from `/static/bulma.min.css`
+and keeps page layout in `app.css`. No CDN, JavaScript, or inline styles are used.

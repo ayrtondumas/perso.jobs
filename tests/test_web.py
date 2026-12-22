@@ -143,9 +143,11 @@ def test_homepage_renders_kanban_board(make_event):
     assert "https:" not in csp
     assert board["headers"]["x-content-type-options"] == "nosniff"
     assert board["headers"]["x-frame-options"] == "DENY"
-    assert "pui-card" in body
-    assert "pui-btn" in body
+    assert "job-card" in body
+    assert "button is-link" in body
     assert "<svg" in body
+    assert "data-theme='light'" in body
+    assert "/static/bulma.min.css" in body
     assert "class=\"board\"" in body
     assert "data-status='proposed'" in body
     assert "data-status='accepted'" in body
@@ -156,8 +158,8 @@ def test_homepage_renders_kanban_board(make_event):
     assert "100k" in body
     assert "Accept" in body
     assert "Reject" in body
-    assert "Waiting on recruiter" in body
-    assert "History and meetings" in body
+    assert "Waiting on: recruiter" in body
+    assert "History &amp; meetings" in body
     assert f"/jobs/{proposed['id']}" in body
     assert "<details class=\"rejected\"" in body
     assert "Nope Role" in body
@@ -284,9 +286,10 @@ def test_pages_include_mobile_viewport_and_responsive_layout(make_event):
     for body in pages:
         assert "name='viewport'" in body
         assert "width=device-width, initial-scale=1" in body
-        assert "href='/static/perfectui.css'" in body
+        assert "href='/static/bulma.min.css'" in body
         assert "href='/static/app.css'" in body
-        assert "pui-btn" in body or "pui-card" in body
+        assert "data-theme='light'" in body
+        assert "button" in body or "card" in body
         assert "<style>" not in body
         assert "cdn" not in body.lower()
         assert "https://cdn" not in body.lower()
@@ -301,7 +304,7 @@ def test_pages_include_mobile_viewport_and_responsive_layout(make_event):
     assert "header nav a, header nav button" in stylesheet
     assert "font-size: 16px" in stylesheet
     assert 'type="password"' in login_body
-    assert "pui-input" in login_body
+    assert "class=\"input\"" in login_body or "class='input'" in login_body
     assert "class='status-jumps'" in board["body"]
     assert "href='#status-proposed'" in board["body"]
     assert "id='status-proposed'" in board["body"]

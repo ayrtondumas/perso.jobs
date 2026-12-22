@@ -61,20 +61,22 @@ EVENT_LABELS = {
 }
 
 STATUS_TONE = {
-    "proposed": "pui-warn",
-    "accepted": "pui-success",
-    "rejected": "pui-error",
-    "applied": "pui-theme",
-    "waiting_confirmation": "pui-warn",
-    "waiting_hr": "pui-warn",
-    "waiting_interview": "pui-warn",
-    "waiting_decision": "pui-warn",
-    "offer": "pui-success",
-    "declined": "pui-error",
-    "closed": "pui-muted",
-    "meeting": "pui-theme",
-    "meeting_cancelled": "pui-muted",
+    "proposed": "is-link",
+    "accepted": "is-light",
+    "rejected": "is-danger",
+    "applied": "is-info",
+    "waiting_confirmation": "is-warning",
+    "waiting_hr": "is-warning",
+    "waiting_interview": "is-warning",
+    "waiting_decision": "is-warning",
+    "offer": "is-success",
+    "declined": "is-danger",
+    "closed": "is-light",
+    "meeting": "is-info",
+    "meeting_cancelled": "is-light",
 }
+
+FINISHED_STATUSES = {"rejected", "declined", "closed"}
 
 
 def handle_web(event: dict[str, Any], method: str, path: str) -> dict[str, Any]:
@@ -101,7 +103,10 @@ def handle_web(event: dict[str, Any], method: str, path: str) -> dict[str, Any]:
         try:
             return html_response(200, _calendar_page(session, query_of(event).get("month")))
         except AppError as exc:
-            return html_response(exc.status, _page("Calendar", f"<p class='error'>{html.escape(exc.message)}</p>", session))
+            return html_response(
+                exc.status,
+                _page("Calendar", f"<p class='error'>{html.escape(exc.message)}</p>", session, active="calendar"),
+            )
     if path.startswith("/jobs/") and method == "GET":
         job_id = path.split("/", 2)[2]
         if "/" in job_id:
@@ -129,23 +134,23 @@ def _login_page(error: str = "", csrf: str | None = None) -> dict[str, Any]:
     token = csrf or new_token()
     body = f"""
     <div class="login-shell">
-      <div class="pui-card login">
-        <div class="pui-card-content">
-          <div class="brand">
-            <span class="brand-mark">{icon("briefcase", 18)}</span>
-            <h1>Jobs</h1>
-          </div>
-          <p class="muted">Private job-search tracker</p>
-          {"<p class='error'>" + html.escape(error) + "</p>" if error else ""}
-          <form method="post" action="/login">
-            <input type="hidden" name="csrf" value="{html.escape(token, quote=True)}">
-            <label class="pui-field-group">
-              <span>Login secret</span>
-              <input class="pui-input" type="password" name="secret" autocomplete="current-password" required>
-            </label>
-            <button class="pui-btn pui-solid pui-theme" type="submit">{icon("lock")} Sign in</button>
-          </form>
+      <div class="box login">
+        <div class="brand login-brand">
+          <span class="brand-mark">{icon("briefcase", 18)}</span>
+          <h1 class="title is-4">Jobs Tracker</h1>
         </div>
+        <p class="muted">Private job-search tracker</p>
+        {"<p class='error'>" + html.escape(error) + "</p>" if error else ""}
+        <form method="post" action="/login">
+          <input type="hidden" name="csrf" value="{html.escape(token, quote=True)}">
+          <div class="field">
+            <label class="label" for="login-secret">Login secret</label>
+            <div class="control">
+              <input class="input" id="login-secret" type="password" name="secret" autocomplete="current-password" required>
+            </div>
+          </div>
+          <button class="button is-link is-fullwidth" type="submit">{icon("lock")} Sign in</button>
+        </form>
       </div>
     </div>
     """
@@ -253,21 +258,30 @@ def _render_job_form_error(
     )
 
 
-def _status_jumps(grouped: dict[str, list[dict[str, Any]]]) -> str:
-    links = []
-    for status in BOARD_COLUMNS:
-        count = len(grouped.get(status, []))
-        tone = STATUS_TONE.get(status, "pui-muted")
-        links.append(
-            f"<a class='pui-chip pui-soft {tone} pui-rounded-full' href='#status-{html.escape(status)}'>"
-            f"{html.escape(STATUS_LABELS[status])} <span class='count'>{count}</span></a>"
-        )
-    rejected_count = len(grouped.get("rejected", []))
-    links.append(
-        f"<a class='pui-chip pui-soft pui-error pui-rounded-full' href='#status-rejected'>"
-        f"Rejected <span class='count'>{rejected_count}</span></a>"
+def _status_chip(status: str, label: str, count: int, href: str) -> str:
+    tone = STATUS_TONE.get(status, "is-light")
+    return (
+        f"<a class='tag is-rounded status-chip {tone}' href='{html.escape(href, quote=True)}'>"
+        f"<span class='chip-dot status-{html.escape(status)}'></span>"
+        f"{html.escape(label)} <span class='count'>{count}</span></a>"
     )
+
+
+def _status_jumps(grouped: dict[str, list[dict[str, Any]]]) -> str:
+    links = [
+        _status_chip(status, STATUS_LABELS[status], len(grouped.get(status, [])), f"#status-{status}")
+        for status in BOARD_COLUMNS
+    ]
+    links.append(_status_chip("rejected", "Rejected", len(grouped.get("rejected", [])), "#status-rejected"))
     return f"<nav class='status-jumps' aria-label='Jump to status'>{''.join(links)}</nav>"
+
+
+def _active_job_count(grouped: dict[str, list[dict[str, Any]]]) -> int:
+    total = 0
+    for status, jobs in grouped.items():
+        if status not in FINISHED_STATUSES:
+            total += len(jobs)
+    return total
 
 
 def _board_page(
@@ -293,23 +307,38 @@ def _board_page(
             for job in jobs
         ) or "<p class='muted'>None</p>"
         columns.append(
-            f"<section class='column' id='status-{html.escape(status)}' data-status='{html.escape(status)}'>"
-            f"<h2><span>{html.escape(STATUS_LABELS[status])}</span>"
-            f"<span class='pui-badge pui-soft {STATUS_TONE.get(status, 'pui-muted')} pui-rounded-full count'>{len(jobs)}</span></h2>"
+            f"<section class='kanban-column' id='status-{html.escape(status)}' data-status='{html.escape(status)}'>"
+            f"<h2><span class='column-title'><span class='chip-dot status-{html.escape(status)}'></span>"
+            f"{html.escape(STATUS_LABELS[status])}</span>"
+            f"<span class='tag is-rounded is-light count'>{len(jobs)}</span></h2>"
             f"<div class='cards'>{cards}</div></section>"
         )
     rejected = grouped.get("rejected", [])
     rejected_cards = "".join(_job_card(job, session, show_actions=False) for job in rejected) or "<p class='muted'>None</p>"
+    active = _active_job_count(grouped)
+    noun = "job" if active == 1 else "jobs"
     body = f"""
-    <p class="muted page-lead">Review proposed jobs, then track accepted applications across the board.</p>
-    {_status_jumps(grouped)}
+    <div class="board-head">
+      <div>
+        <h1 class="title is-4">Board</h1>
+        <p class="muted page-lead">{active} active {noun}</p>
+      </div>
+      {_status_jumps(grouped)}
+    </div>
     <div class="board">{''.join(columns)}</div>
     <details class="rejected" id="status-rejected">
       <summary>{icon("x")} Rejected ({len(rejected)})</summary>
       <div class="cards">{rejected_cards}</div>
     </details>
     """
-    return _page("Board", body, session)
+    return _page("Board", body, session, active="board")
+
+
+def _waiting_tag(waiting_on: str) -> str:
+    return (
+        f"<div><span class='tag is-warning is-light is-rounded waiting-tag'>"
+        f"{icon('hourglass')} Waiting on: {html.escape(waiting_on)}</span></div>"
+    )
 
 
 def _job_card(
@@ -320,9 +349,11 @@ def _job_card(
     draft_fields: dict[str, Any] | None = None,
     field_errors: dict[str, str] | None = None,
 ) -> str:
+    status = job.get("status") or ""
+    extra = " is-offer" if status == "offer" else ""
     bits = [
-        "<div class='pui-card-content'>",
-        f"<h3>{html.escape(job['title'])}</h3>",
+        "<div class='card-content'>",
+        f"<h3 class='title is-5'>{html.escape(job['title'])}</h3>",
         f"<div class='company'>{icon('building')} {html.escape(job['company'])}</div>",
     ]
     meta_bits = []
@@ -333,12 +364,12 @@ def _job_card(
     if meta_bits:
         bits.append(f"<div class='meta'>{''.join(meta_bits)}</div>")
     if job.get("waiting_on"):
-        bits.append(
-            f"<div><span class='pui-chip pui-soft pui-warn'>{icon('clock')} Waiting on {html.escape(job['waiting_on'])}</span></div>"
-        )
+        bits.append(_waiting_tag(job["waiting_on"]))
+    if status == "offer":
+        bits.append(f"<div class='offer-line'>{icon('award')} Offer received</div>")
     bits.append(_safe_link(job.get("url"), "Job posting"))
     bits.append(
-        f"<div><a class='card-link' href='/jobs/{quote(job['id'])}'>{icon('history')} History and meetings</a></div>"
+        f"<div><a class='card-link' href='/jobs/{quote(job['id'])}'>{icon('history')} History &amp; meetings</a></div>"
     )
     if show_actions:
         bits.append(
@@ -354,7 +385,7 @@ def _job_card(
         )
     bits.append("</div>")
     return (
-        f"<article class='pui-card job-card card' data-job-id='{html.escape(job['id'], quote=True)}'>"
+        f"<article class='card job-card{extra}' data-job-id='{html.escape(job['id'], quote=True)}'>"
         f"{''.join(bits)}</article>"
     )
 
@@ -390,14 +421,15 @@ def _calendar_page(session: dict[str, Any], month: str | None) -> str:
     agenda = "".join(_agenda_item(event) for event in view["agenda"]) or "<p class='muted'>No upcoming events.</p>"
     month_label = html.escape(view["month"])
     body = f"""
+    <h1 class="title is-4">Calendar</h1>
     <div class="cal-nav">
-      <a class="pui-btn pui-outline pui-surface" href="/calendar?month={html.escape(view['prev_month'], quote=True)}">{icon("chevron-left")} Previous</a>
-      <h2>{month_label}</h2>
-      <a class="pui-btn pui-outline pui-surface" href="/calendar?month={html.escape(view['next_month'], quote=True)}">Next {icon("chevron-right")}</a>
+      <a class="button" href="/calendar?month={html.escape(view['prev_month'], quote=True)}">{icon("chevron-left")} Previous</a>
+      <h2 class="title is-5">{month_label}</h2>
+      <a class="button" href="/calendar?month={html.escape(view['next_month'], quote=True)}">Next {icon("chevron-right")}</a>
     </div>
     <div class="legend">{legend}</div>
     <div class="month-wrap">
-      <table class="month">
+      <table class="table month is-fullwidth">
         <thead><tr><th>Mon</th><th>Tue</th><th>Wed</th><th>Thu</th><th>Fri</th><th>Sat</th><th>Sun</th></tr></thead>
         <tbody>{''.join(rows)}</tbody>
       </table>
@@ -407,7 +439,7 @@ def _calendar_page(session: dict[str, Any], month: str | None) -> str:
       {agenda}
     </section>
     """
-    return _page("Calendar", body, session)
+    return _page("Calendar", body, session, active="calendar")
 
 
 def _calendar_event(event: dict[str, Any]) -> str:
@@ -433,10 +465,10 @@ def _calendar_dots(events: list[dict[str, Any]]) -> str:
 
 def _agenda_item(event: dict[str, Any]) -> str:
     kind = event.get("type") or "proposed"
-    tone = STATUS_TONE.get(kind, "pui-muted")
+    tone = STATUS_TONE.get(kind, "is-light")
     parts = [
-        "<div class='pui-card-content'>",
-        f"<span class='pui-chip pui-soft {tone} event event-{html.escape(kind)}'>{html.escape(EVENT_LABELS.get(kind, kind))}</span>",
+        "<div class='card-content'>",
+        f"<span class='tag is-light is-rounded {tone} event event-{html.escape(kind)}'>{html.escape(EVENT_LABELS.get(kind, kind))}</span>",
         f"<strong>{html.escape(event.get('title') or '')}</strong>",
         f"<div class='meta'><span>{icon('clock')} {html.escape(_display_time(event.get('at')))}</span>"
         f"<span>{icon('building')} {html.escape(event.get('company') or '')}</span></div>",
@@ -444,9 +476,7 @@ def _agenda_item(event: dict[str, Any]) -> str:
     if event.get("timezone"):
         parts.append(f"<div class='meta'><span>{icon('map-pin')} Timezone: {html.escape(event['timezone'])}</span></div>")
     if event.get("waiting_on"):
-        parts.append(
-            f"<div><span class='pui-chip pui-soft pui-warn'>{icon('clock')} Waiting on {html.escape(event['waiting_on'])}</span></div>"
-        )
+        parts.append(_waiting_tag(event["waiting_on"]))
     participants = event.get("participants") or []
     if participants:
         parts.append(
@@ -462,7 +492,7 @@ def _agenda_item(event: dict[str, Any]) -> str:
         f"<div><a class='card-link' href='/jobs/{quote(str(event.get('job_id', '')))}'>{icon('briefcase')} Open job</a></div>"
     )
     parts.append("</div>")
-    return f"<article class='pui-card'>{''.join(parts)}</article>"
+    return f"<article class='card'>{''.join(parts)}</article>"
 
 
 def _job_page(
@@ -475,9 +505,7 @@ def _job_page(
 ) -> str:
     waiting = ""
     if job.get("waiting_on"):
-        waiting = (
-            f"<div><span class='pui-chip pui-soft pui-warn'>{icon('clock')} Waiting on {html.escape(job['waiting_on'])}</span></div>"
-        )
+        waiting = _waiting_tag(job["waiting_on"])
     applied_at = _applied_at(job)
     applied_line = ""
     if applied_at:
@@ -488,12 +516,12 @@ def _job_page(
     for meeting in job.get("meetings") or []:
         cancelled = bool(meeting.get("cancelled"))
         status = "cancelled" if cancelled else "scheduled"
-        tone = "pui-muted" if cancelled else "pui-theme"
+        tone = "is-light" if cancelled else "is-info"
         block = [
-            "<div class='pui-card-content'>",
-            f"<h3>{icon('video')} {html.escape(meeting.get('title') or 'Meeting')}</h3>",
+            "<div class='card-content'>",
+            f"<h3 class='title is-6'>{icon('video')} {html.escape(meeting.get('title') or 'Meeting')}</h3>",
             f"<div class='meta'><span>{icon('clock')} {html.escape(_display_time(meeting.get('start')))} → {html.escape(_display_time(meeting.get('end')))} ({html.escape(meeting.get('timezone') or '')})</span></div>",
-            f"<div><span class='pui-badge pui-soft {tone}'>{html.escape(status)}</span></div>",
+            f"<div><span class='tag is-light {tone}'>{html.escape(status)}</span></div>",
         ]
         participants = meeting.get("participants") or []
         if participants:
@@ -502,16 +530,16 @@ def _job_page(
             block.append(f"<p>{html.escape(meeting['note'])}</p>")
         block.append(_safe_link(meeting.get("link"), "Meeting link"))
         block.append("</div>")
-        meetings.append(f"<article class='pui-card card'>{''.join(block)}</article>")
+        meetings.append(f"<article class='card'>{''.join(block)}</article>")
     history = []
     for entry in job.get("history") or []:
         detail = entry.get("detail") or {}
         detail_text = ", ".join(f"{key}: {value}" for key, value in detail.items() if value not in ("", None, []))
         action = entry.get("action") or ""
-        tone = STATUS_TONE.get(action, "pui-theme")
+        tone = STATUS_TONE.get(action, "is-link")
         history.append(
-            "<li class='pui-checkpoint'>"
-            f"<i class='pui-checkpoint-icon pui-soft {tone}'>{icon('circle-dot', 14)}</i>"
+            "<li class='history-item'>"
+            f"<span class='history-icon tag is-light {tone}'>{icon('circle-dot', 14)}</span>"
             "<div class='checkpoint-body'>"
             f"<div><strong>{html.escape(action)}</strong> · {html.escape(entry.get('actor') or '')}</div>"
             f"<div class='meta'><span>{icon('clock')} {html.escape(_display_time(entry.get('at')))}</span></div>"
@@ -542,22 +570,24 @@ def _job_page(
                 open_form=editing or bool(error_message),
             )
     status = job.get("status") or ""
-    tone = STATUS_TONE.get(status, "pui-muted")
+    tone = STATUS_TONE.get(status, "is-light")
     meta_bits = []
     if job.get("location"):
         meta_bits.append(f"<span>{icon('map-pin')} {html.escape(job['location'])}</span>")
     if job.get("salary"):
         meta_bits.append(f"<span>{icon('banknote')} {html.escape(job['salary'])}</span>")
+    offer_line = f"<p class='offer-line'>{icon('award')} Offer received</p>" if status == "offer" else ""
     body = f"""
     <p><a class="back-link" href="/">{icon("arrow-left")} Back to board</a></p>
     <div class="detail-grid">
-      <article class="pui-card job-detail card">
-        <div class="pui-card-content">
-          <h2>{html.escape(job['title'])}</h2>
+      <article class="card job-detail{" is-offer" if status == "offer" else ""}">
+        <div class="card-content">
+          <h2 class="title is-4">{html.escape(job['title'])}</h2>
           <p class="company">{icon("building")} {html.escape(job['company'])}</p>
-          <p><span class="pui-chip pui-soft {tone}">{html.escape(STATUS_LABELS.get(status, status))}</span></p>
+          <p><span class="tag is-light is-rounded {tone}">{html.escape(STATUS_LABELS.get(status, status))}</span></p>
           {waiting}
           {applied_line}
+          {offer_line}
           <p class="meta">{''.join(meta_bits)}</p>
           <p class="wrap">{html.escape(job.get('summary') or '')}</p>
           {_safe_link(job.get('url'), 'Job posting')}
@@ -569,11 +599,11 @@ def _job_page(
         <h2 class="section-title">{icon("video", 18)} Meetings</h2>
         <div class="meetings">{''.join(meetings) or "<p class='muted'>No meetings.</p>"}</div>
         <h2 class="section-title">{icon("history", 18)} History</h2>
-        <ul class="history pui-timeline">{''.join(history) or "<li class='muted'>No history.</li>"}</ul>
+        <ul class="history">{''.join(history) or "<li class='muted'>No history.</li>"}</ul>
       </div>
     </div>
     """
-    return _page(job["title"], body, session)
+    return _page(job["title"], body, session, active="board")
 
 
 def _decision_forms(
@@ -591,6 +621,7 @@ def _decision_forms(
     next_value = html.escape(return_to, quote=True)
     fields = job.get("required_fields") or []
     error_html = f"<p class='error'>{html.escape(error_message)}</p>" if error_message else ""
+    accept_form_id = html.escape(f"accept-{job['id']}", quote=True)
     if fields:
         form_fields = _render_application_fields(
             fields,
@@ -600,27 +631,36 @@ def _decision_forms(
             open_details=True,
             id_prefix=job["id"],
         )
-        accept = (
-            f"<form class='accept-form' method='post' action='/jobs/{job_id}/accept'>"
+        accept_form = (
+            f"<form class='accept-form' id='{accept_form_id}' method='post' action='/jobs/{job_id}/accept'>"
             f"<input type='hidden' name='csrf' value='{csrf}'>"
             f"<input type='hidden' name='next' value='{next_value}'>"
-            f"{error_html}{form_fields}"
-            f"<button class='pui-btn pui-solid pui-success' type='submit'>{icon('check')} Accept</button></form>"
+            f"{error_html}{form_fields}</form>"
         )
-    else:
-        accept = (
-            f"<form class='inline' method='post' action='/jobs/{job_id}/accept'>"
+        accept_button = (
+            f"<button class='button is-link is-fullwidth' type='submit' form='{accept_form_id}'>"
+            f"{icon('check')} Accept</button>"
+        )
+        reject = (
+            f"<form class='reject-form inline' method='post' action='/jobs/{job_id}/reject'>"
             f"<input type='hidden' name='csrf' value='{csrf}'>"
-            f"<input type='hidden' name='next' value='{next_value}'>"
-            f"<button class='pui-btn pui-solid pui-success' type='submit'>{icon('check')} Accept</button></form>"
+            f"<button class='button is-danger is-outlined is-fullwidth danger' type='submit'>{icon('x')} Reject</button></form>"
         )
+        return (
+            f"<div class='application-actions'>{accept_form}"
+            f"<div class='actions'>{accept_button}{reject}</div></div>"
+        )
+    accept = (
+        f"<form class='inline' method='post' action='/jobs/{job_id}/accept'>"
+        f"<input type='hidden' name='csrf' value='{csrf}'>"
+        f"<input type='hidden' name='next' value='{next_value}'>"
+        f"<button class='button is-link is-fullwidth' type='submit'>{icon('check')} Accept</button></form>"
+    )
     reject = (
         f"<form class='reject-form inline' method='post' action='/jobs/{job_id}/reject'>"
         f"<input type='hidden' name='csrf' value='{csrf}'>"
-        f"<button class='pui-btn pui-outline pui-error danger' type='submit'>{icon('x')} Reject</button></form>"
+        f"<button class='button is-danger is-outlined is-fullwidth danger' type='submit'>{icon('x')} Reject</button></form>"
     )
-    if fields:
-        return f"<div class='actions application-actions'>{accept}{reject}</div>"
     return f"<div class='actions'>{accept}{reject}</div>"
 
 
@@ -663,12 +703,6 @@ def _render_application_fields(
         )
         for field in fields
     )
-    if compact:
-        open_attr = " open" if open_details else ""
-        return (
-            f"<div class='application-fields'><details{open_attr}>"
-            f"<summary>Application fields ({len(fields)})</summary>{rendered}</details></div>"
-        )
     return f"<div class='application-fields'>{rendered}</div>"
 
 
@@ -680,23 +714,24 @@ def _render_application_field(field: dict[str, Any], value: Any, error: str, *, 
     required_mark = " *" if required else ""
     help_text = field.get("help_text") or ""
     placeholder = html.escape(str(field.get("placeholder") or ""), quote=True)
-    help_html = f"<small>{html.escape(str(help_text))}</small>" if help_text else ""
-    error_html = f"<small class='field-error'>{html.escape(error)}</small>" if error else ""
+    help_html = f"<p class='help'>{html.escape(str(help_text))}</p>" if help_text else ""
+    error_html = f"<p class='help is-danger field-error'>{html.escape(error)}</p>" if error else ""
     name = f"field_{key}"
     field_id = html.escape(f"{id_prefix}_{name}", quote=True)
     invalid = " aria-invalid='true'" if error else ""
+    invalid_class = " is-danger" if error else ""
     if field_type == "checkbox":
         checked_attr = " checked" if _checkbox_checked(value) else ""
         return (
-            f"<label class='pui-field-group field checkbox'>"
+            f"<div class='field'><label class='checkbox field-checkbox'>"
             f"<input type='checkbox' id='{field_id}' name='{name}' value='true'{checked_attr}{invalid}>"
-            f"<span>{label}{required_mark}</span></label>{help_html}{error_html}"
+            f"<span>{label}{required_mark}</span></label>{help_html}{error_html}</div>"
         )
     current = "" if value in (None, False) else str(value)
     escaped_value = html.escape(current, quote=True)
     if field_type == "textarea":
         control = (
-            f"<textarea class='pui-input' id='{field_id}' name='{name}' placeholder='{placeholder}'{invalid}>"
+            f"<textarea class='textarea{invalid_class}' id='{field_id}' name='{name}' placeholder='{placeholder}'{invalid}>"
             f"{html.escape(current)}</textarea>"
         )
     elif field_type == "select":
@@ -706,16 +741,19 @@ def _render_application_field(field: dict[str, Any], value: Any, error: str, *, 
             options.append(
                 f"<option value='{html.escape(str(option), quote=True)}'{selected}>{html.escape(str(option))}</option>"
             )
-        control = f"<select class='pui-input' id='{field_id}' name='{name}'{invalid}>{''.join(options)}</select>"
+        control = (
+            f"<div class='select is-fullwidth'><select class='{invalid_class.strip()}' id='{field_id}' name='{name}'{invalid}>"
+            f"{''.join(options)}</select></div>"
+        )
     else:
         input_type = field_type if field_type in {"number", "url"} else "text"
         control = (
-            f"<input class='pui-input' type='{input_type}' id='{field_id}' name='{name}' value='{escaped_value}' "
+            f"<input class='input{invalid_class}' type='{input_type}' id='{field_id}' name='{name}' value='{escaped_value}' "
             f"placeholder='{placeholder}'{invalid}>"
         )
     return (
-        f"<label class='pui-field-group field'><span>{label}{required_mark}</span>"
-        f"{control}{help_html}{error_html}</label>"
+        f"<div class='field'><label class='label' for='{field_id}'>{label}{required_mark}</label>"
+        f"<div class='control'>{control}</div>{help_html}{error_html}</div>"
     )
 
 
@@ -749,8 +787,8 @@ def _saved_application_fields(job: dict[str, Any]) -> str:
             )
         else:
             body = html.escape("" if value in (None,) else str(value))
-        blocks.append(f"<article><div class='meta'>{label}</div><div class='wrap'>{body or '—'}</div></article>")
-    return f"<section class='saved-fields'><h3>Application answers</h3>{''.join(blocks)}</section>"
+        blocks.append(f"<article class='saved-field'><div class='meta'>{label}</div><div class='wrap'>{body or '—'}</div></article>")
+    return f"<section class='saved-fields'><h3 class='title is-6'>Application answers</h3>{''.join(blocks)}</section>"
 
 
 def _edit_application_fields_form(
@@ -781,7 +819,7 @@ def _edit_application_fields_form(
         f"<input type='hidden' name='csrf' value='{csrf}'>"
         f"<input type='hidden' name='next' value='/jobs/{job_id}'>"
         f"{error_html}{form_fields}"
-        f"<button class='pui-btn pui-solid pui-theme' type='submit'>Save answers</button></form></details>"
+        f"<button class='button is-link' type='submit'>Save answers</button></form></details>"
     )
 
 
@@ -819,34 +857,39 @@ def _safe_link(url: str | None, label: str) -> str:
     return ""
 
 
-def _page(title: str, body: str, session: dict[str, Any] | None) -> str:
+def _page(title: str, body: str, session: dict[str, Any] | None, active: str = "") -> str:
     nav = ""
     if session:
         csrf = html.escape(session["csrf"], quote=True)
+        board_class = "button is-link is-selected" if active == "board" else "button"
+        calendar_class = "button is-link is-selected" if active == "calendar" else "button"
         nav = f"""
-        <nav>
-          <a class="pui-btn pui-outline pui-surface" href="/">{icon("layout-dashboard")} Board</a>
-          <a class="pui-btn pui-outline pui-surface" href="/calendar">{icon("calendar")} Calendar</a>
+        <nav class="site-nav">
+          <div class="nav-tabs buttons has-addons">
+            <a class="{board_class}" href="/">{icon("layout-dashboard")} Board</a>
+            <a class="{calendar_class}" href="/calendar">{icon("calendar")} Calendar</a>
+          </div>
           <form method="post" action="/logout">
             <input type="hidden" name="csrf" value="{csrf}">
-            <button class="pui-btn pui-soft pui-muted secondary" type="submit">{icon("log-out")} Log out</button>
+            <button class="button is-light" type="submit">{icon("log-out")} Sign out</button>
           </form>
         </nav>
         """
     header = (
         "<header class='site-header'>"
-        f"<a class='brand' href='/'><span class='brand-mark'>{icon('briefcase', 18)}</span><h1>Jobs</h1></a>"
+        f"<a class='brand' href='/'><span class='brand-mark'>{icon('briefcase', 18)}</span>"
+        f"<span class='brand-name'>Jobs Tracker</span></a>"
         f"{nav}</header>"
     )
-    return _document(title, header + f"<main>{body}</main>")
+    return _document(title, header + f"<main class='site-main'>{body}</main>")
 
 
 def _document(title: str, body: str) -> str:
     return (
-        "<!doctype html><html lang='en' data-pui-mode='light'><head><meta charset='utf-8'>"
+        "<!doctype html><html lang='en' data-theme='light'><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width, initial-scale=1'>"
         f"<title>{html.escape(title)}</title>"
-        "<link rel='stylesheet' href='/static/perfectui.css'>"
+        "<link rel='stylesheet' href='/static/bulma.min.css'>"
         "<link rel='stylesheet' href='/static/app.css'>"
         f"</head><body>{body}</body></html>"
     )

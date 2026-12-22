@@ -5,7 +5,7 @@ STATIC_ROOT = Path(__file__).resolve().parent / "static"
 
 # Exact filenames only. Anything else, including path traversal, is a 404.
 ASSETS = {
-    "perfectui.css": "text/css; charset=utf-8",
+    "bulma.min.css": "text/css; charset=utf-8",
     "app.css": "text/css; charset=utf-8",
 }
 

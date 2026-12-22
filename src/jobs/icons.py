@@ -38,6 +38,16 @@ _PATHS = {
         '<path d="M6 12h.01M18 12h.01"/>'
     ),
     "clock": '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+    "hourglass": (
+        '<path d="M5 22h14"/>'
+        '<path d="M5 2h14"/>'
+        '<path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/>'
+        '<path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/>'
+    ),
+    "award": (
+        '<path d="m15.477 12.89 1.515 8.526a.5.5 0 0 1-.81.47l-3.58-2.687a1 1 0 0 0-1.197 0l-3.586 2.686a.5.5 0 0 1-.81-.469l1.514-8.526"/>'
+        '<circle cx="12" cy="8" r="6"/>'
+    ),
     "users": (
         '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>'
         '<circle cx="9" cy="7" r="4"/>'
@@ -80,7 +90,7 @@ _PATHS = {
 def icon(name: str, size: int = 16) -> str:
     paths = _PATHS[name]
     return (
-        f'<svg class="icon" width="{size}" height="{size}" viewBox="0 0 24 24" '
+        f'<svg class="svg-icon" width="{size}" height="{size}" viewBox="0 0 24 24" '
         f'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
         f'stroke-linejoin="round" aria-hidden="true">{paths}</svg>'
     )
