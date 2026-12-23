@@ -11,3 +11,9 @@
 
 Bulma is CSS-only. This site loads the vendored file from `/static/bulma.min.css`
 and keeps page layout in `app.css`. No CDN, JavaScript, or inline styles are used.
+
+Mingzat Regular is self-hosted as `mingzat-latin-400.woff2` and
+`mingzat-latin-ext-400.woff2` (SIL Open Font License 1.1, `mingzat.OFL.txt`).
+The family ships weight 400 only; headings request 700 and the browser
+synthesizes a bold. Fonts are served from `/static/` so the Content-Security-Policy
+can keep `font-src 'self'`.

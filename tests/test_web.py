@@ -162,6 +162,7 @@ def test_homepage_renders_kanban_board(make_event):
     csp = board["headers"]["content-security-policy"]
     assert csp.startswith("default-src 'none'")
     assert "style-src 'self'" in csp
+    assert "font-src 'self'" in csp
     assert "unsafe-inline" not in csp
     assert "unsafe-eval" not in csp
     assert "https:" not in csp
@@ -668,6 +669,8 @@ def test_pages_include_mobile_viewport_and_responsive_layout(make_event):
     assert "overflow-x: hidden" in stylesheet
     assert "header nav a, header nav button" in stylesheet
     assert "font-size: 16px" in stylesheet
+    assert "Mingzat" in stylesheet
+    assert "--primary: #8c58b6;" in stylesheet
     assert "gap: 0.45rem" in stylesheet
     assert "display: inline-flex" in stylesheet
     assert ".nav-tabs .button.is-selected .nav-count" in stylesheet

@@ -35,6 +35,7 @@ def test_new_user_with_no_jobs_or_tokens_sees_onboarding(make_event):
     assert "text/html" in page["headers"]["content-type"]
     csp = page["headers"]["content-security-policy"]
     assert "style-src 'self'" in csp
+    assert "font-src 'self'" in csp
     assert "unsafe-inline" not in csp
     assert "onboarding-page" in body
     assert "Welcome to Jobs Tracker" in body
