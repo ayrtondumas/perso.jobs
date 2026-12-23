@@ -1,13 +1,19 @@
+import base64
 from pathlib import Path
 from typing import Any
 
 STATIC_ROOT = Path(__file__).resolve().parent / "static"
 
 # Exact filenames only. Anything else, including path traversal, is a 404.
-ASSETS = {
+TEXT_ASSETS = {
     "bulma.min.css": "text/css; charset=utf-8",
     "app.css": "text/css; charset=utf-8",
 }
+BINARY_ASSETS = {
+    "mingzat-latin-400.woff2": "font/woff2",
+    "mingzat-latin-ext-400.woff2": "font/woff2",
+}
+ASSETS = {**TEXT_ASSETS, **BINARY_ASSETS}
 
 CACHE_CONTROL = "public, max-age=86400"
 
@@ -25,15 +31,23 @@ def handle_static(method: str, path: str) -> dict[str, Any]:
         return _not_found()
     if not file_path.is_file():
         return _not_found()
-    body = file_path.read_text(encoding="utf-8")
+    headers = {
+        "content-type": ASSETS[name],
+        "cache-control": CACHE_CONTROL,
+        "x-content-type-options": "nosniff",
+    }
+    if name in BINARY_ASSETS:
+        body = base64.b64encode(file_path.read_bytes()).decode("ascii")
+        return {
+            "statusCode": 200,
+            "headers": headers,
+            "body": body,
+            "isBase64Encoded": True,
+        }
     return {
         "statusCode": 200,
-        "headers": {
-            "content-type": ASSETS[name],
-            "cache-control": CACHE_CONTROL,
-            "x-content-type-options": "nosniff",
-        },
-        "body": body,
+        "headers": headers,
+        "body": file_path.read_text(encoding="utf-8"),
     }
 
 
