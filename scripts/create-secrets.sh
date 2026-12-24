@@ -10,19 +10,4 @@ put_generated() {
   echo "Written /jobs/$name"
 }
 
-put_from_env() {
-  local path="$1"
-  local env_name="$2"
-  local value="${!env_name-}"
-  if [[ -z "$value" ]]; then
-    echo "Set $env_name to write $path" >&2
-    exit 1
-  fi
-  aws ssm put-parameter --region "$region" --name "$path" --type SecureString \
-    --overwrite --value "$value" >/dev/null
-  echo "Written $path"
-}
-
 put_generated session-secret
-put_from_env /jobs/auth/google/client GOOGLE_CLIENT_ID
-put_from_env /jobs/auth/google/secret GOOGLE_CLIENT_SECRET

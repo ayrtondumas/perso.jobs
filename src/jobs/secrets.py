@@ -1,7 +1,7 @@
 import os
 
-GOOGLE_CLIENT_ID_PARAM = "/jobs/auth/google/client"
-GOOGLE_CLIENT_SECRET_PARAM = "/jobs/auth/google/secret"
+GOOGLE_CLIENT_ID_PARAM = "/clients/google/client_id"
+GOOGLE_CLIENT_SECRET_PARAM = "/clients/google/secret"
 SESSION_SECRET_PARAM = "/jobs/session-secret"
 
 _cache: dict[str, str] = {}

@@ -14,11 +14,10 @@ The website UI uses Bulma `bulma@1.0.4` (MIT, https://bulma.io), vendored as `sr
 
 The Lambda reads these SSM parameters in `eu-north-1` at runtime:
 
-- `/jobs/auth/google/client`
-- `/jobs/auth/google/secret`
+- `/clients/google/client_id` and `/clients/google/secret`, shared with the other apps
 - `/jobs/session-secret`
 
-Create or rotate them with `scripts/create-secrets.sh`. Provide `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in the environment. The script never prints secret values. `/jobs/session-secret` must exist in SSM before the Lambda can sign sessions.
+Create or rotate the session secret with `scripts/create-secrets.sh`, which never prints it. `/jobs/session-secret` must exist in SSM before the Lambda can sign sessions.
 
 Google Cloud OAuth redirect URI:
 
