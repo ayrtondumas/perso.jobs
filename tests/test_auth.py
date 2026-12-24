@@ -23,8 +23,8 @@ from conftest import (
 
 
 def test_google_oauth_ssm_parameter_paths():
-    assert GOOGLE_CLIENT_ID_PARAM == "/jobs/auth/google/client"
-    assert GOOGLE_CLIENT_SECRET_PARAM == "/jobs/auth/google/secret"
+    assert GOOGLE_CLIENT_ID_PARAM == "/clients/google/client_id"
+    assert GOOGLE_CLIENT_SECRET_PARAM == "/clients/google/secret"
     assert SESSION_SECRET_PARAM == "/jobs/session-secret"
 
 
