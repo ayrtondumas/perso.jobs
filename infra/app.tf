@@ -63,7 +63,7 @@ data "aws_iam_policy_document" "app" {
 
   statement {
     actions   = ["ssm:GetParameter", "ssm:GetParameters"]
-    resources = ["arn:aws:ssm:${var.region}:${var.account_id}:parameter/jobs/*"]
+    resources = ["arn:aws:ssm:${var.region}:${var.account_id}:parameter/jobs/*", "arn:aws:ssm:${var.region}:${var.account_id}:parameter/clients/google/*"]
   }
 }
 

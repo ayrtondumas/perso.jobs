@@ -20,7 +20,7 @@ You build and maintain the backend, MCP server and website for a job-search trac
 - The HTTP API, its stage, domain, certificate and DNS already exist. Manage only its routes, integrations and authorizers.
 - Names: Lambda, DynamoDB tables and IAM roles `jobs-*`, log groups `/aws/lambda/jobs-*`.
 - Tables cannot be deleted by the deploy.
-- Roles use inline policies and must set the `grok-infra-boundary` permissions boundary, as in `infra/app.tf`. It allows `jobs-*` table items (no secondary indexes), reading `/jobs/*` parameters, and logs.
+- Roles use inline policies and must set the `grok-infra-boundary` permissions boundary, as in `infra/app.tf`. It allows `jobs-*` table items (no secondary indexes), reading `/jobs/*` and `/clients/google/*` parameters, and logs.
 - The user creates the secrets with `scripts/create-secrets.sh`. Read them at runtime from SSM, never through OpenTofu.
 
 ## What to build
