@@ -56,6 +56,11 @@ def test_user_can_create_list_and_revoke_mcp_tokens(make_event):
     default_still_works = mcp_call(make_event, "ping", token=MCP_TOKEN)
     assert page["statusCode"] == 200
     assert "MCP Tokens" in page["body"]
+    assert "Ready-to-copy bot prompts" in page["body"]
+    assert "Search for jobs" in page["body"]
+    assert "Load accepted jobs and apply" in page["body"]
+    assert "data-copy-target='prompt-search-jobs'" in page["body"]
+    assert "<script src='/static/copy.js' defer></script>" in page["body"]
     assert created["statusCode"] == 200
     assert raw and raw.startswith("jt_")
     assert "https://jobs.tonton.company/mcp" in created["body"]

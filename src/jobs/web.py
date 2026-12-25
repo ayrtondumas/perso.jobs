@@ -168,6 +168,37 @@ MCP_CONFIG_EXAMPLE = """{
     }
   }
 }"""
+SEARCH_JOBS_PROMPT = """Search jobs.tonton.company for new roles and post strong matches for me to review.
+
+Use the jobs.tonton.company MCP server at https://jobs.tonton.company/mcp.
+
+1. Check existing jobs first.
+   - Call list_jobs and skip any role that is already tracked. Do not re-suggest a job with the same URL or the same role at the same company.
+   - Call list_jobs(status="rejected") and read each rejection_reason. Steer clear of patterns I turned down, such as seniority, stack, location, salary, or company type.
+
+2. Search for open roles that match my CV and these preferences:
+   [describe your target roles, locations/remote preference, and salary or stack preferences]
+
+3. For each strong match, open the application form and inspect job-specific screening questions, including cover letters, custom questions, salary expectations, and dropdowns. Then call post_job with title, company, url, location, salary, summary, source, and required_fields. Prefill obvious defaults from my CV and profile where possible.
+
+4. Summarize the new suggestions in this chat so I can accept or reject them on https://jobs.tonton.company. If nothing strong turns up, stay quiet and do not post filler roles.
+
+This works well as a daily routine."""
+APPLY_ACCEPTED_PROMPT = """Apply to jobs I already accepted on jobs.tonton.company.
+
+Use the jobs.tonton.company MCP server at https://jobs.tonton.company/mcp. Work only on jobs I accepted on the website. Do not accept, reject, or apply to suggested jobs.
+
+1. Call list_jobs(status="accepted"). If no accepted jobs are waiting, stay quiet.
+
+2. For each accepted job, call get_job and read the application URL plus the per-job application_fields answers I filled in on the website.
+
+3. Open each application form, attach my CV, and autofill every field using my profile and defaults plus the saved application_fields.
+
+4. Stop right before clicking Submit. Show a short summary of what you filled in, then ask me to review and approve before you submit.
+
+5. After I approve and the application is submitted, call update_status to mark the job applied, with a short note.
+
+This also works well as a daily routine."""
 
 
 def handle_web(event: dict[str, Any], method: str, path: str) -> dict[str, Any]:
@@ -545,7 +576,8 @@ def _tokens_page(
     body = f"""
     <div class="tokens-page">
       <h1 class="title is-4">MCP Tokens</h1>
-      <p class="muted page-lead">Create a personal Bearer token for the MCP server. Tokens work only on <code>/mcp</code> and only for your jobs.</p>
+      <p class="muted page-lead">Create a personal Bearer token for the MCP server. Tokens work only on <code>/mcp</code> and only for your jobs.
+      Copy the bot prompts below, or <a href="/?setup=1">open the setup guide</a>.</p>
       {created_html}
       {error_html}
       <form class="box token-create" method="post" action="/tokens">
@@ -559,9 +591,10 @@ def _tokens_page(
         <button class="button is-link" type="submit">{icon("key")} Create token</button>
       </form>
       {table}
+      {_bot_prompts_section(on_tokens=True)}
     </div>
     """
-    return _page("MCP Tokens", body, session, active="tokens")
+    return _page("MCP Tokens", body, session, active="tokens", copy_script=True)
 
 
 def _tokens_create(event: dict[str, Any], session: dict[str, Any]) -> dict[str, Any]:
@@ -786,6 +819,8 @@ def _show_onboarding(event: dict[str, Any]) -> bool:
     query = query_of(event)
     if query.get("board") == "1" or query.get("deleted") == "1":
         return False
+    if query.get("setup") == "1":
+        return True
     return not _user_has_jobs()
 
 
@@ -814,8 +849,70 @@ def _onboarding_step(
     )
 
 
+def _bot_prompt_card(
+    prompt_id: str,
+    title: str,
+    lead: str,
+    prompt: str,
+    copy_label: str,
+) -> str:
+    field_id = html.escape(prompt_id, quote=True)
+    heading_id = html.escape(f"{prompt_id}-title", quote=True)
+    return (
+        f"<article class='box bot-prompt' data-prompt='{field_id}'>"
+        "<div class='bot-prompt-head'>"
+        f"<h3 class='title is-5' id='{heading_id}'>{html.escape(title)}</h3>"
+        f"<button class='button copy-button' type='button' data-copy-target='{field_id}' "
+        f"data-copy-label='{html.escape(copy_label, quote=True)}' "
+        f"data-copied-label='Copied {html.escape(title, quote=True)} prompt' "
+        f"aria-label='{html.escape(copy_label, quote=True)}'>"
+        f"{icon('copy')}<span class='copy-label'>Copy</span></button>"
+        "</div>"
+        f"<p class='muted'>{html.escape(lead)}</p>"
+        f"<label class='visually-hidden' for='{field_id}'>{html.escape(title)} prompt</label>"
+        f"<textarea class='bot-prompt-text' id='{field_id}' readonly rows='{prompt.count(chr(10)) + 8}' "
+        f"aria-labelledby='{heading_id}'>{html.escape(prompt)}</textarea>"
+        "</article>"
+    )
+
+
+def _bot_prompts_section(*, on_tokens: bool = False) -> str:
+    cards = "".join(
+        [
+            _bot_prompt_card(
+                "prompt-search-jobs",
+                "Search for jobs",
+                "Daily discovery: find new roles and post them here for you to accept or reject.",
+                SEARCH_JOBS_PROMPT,
+                "Copy search for jobs prompt",
+            ),
+            _bot_prompt_card(
+                "prompt-apply-accepted",
+                "Load accepted jobs and apply",
+                "Daily applications: pick up jobs you accepted, fill the forms, and wait for your approval before submitting.",
+                APPLY_ACCEPTED_PROMPT,
+                "Copy apply to accepted jobs prompt",
+            ),
+        ]
+    )
+    revisit = (
+        "These prompts stay available on this page."
+        if on_tokens
+        else "You can copy them again later from <a href='/tokens'>MCP Tokens</a>."
+    )
+    return (
+        "<section class='bot-prompts' aria-labelledby='bot-prompts-heading'>"
+        "<h2 class='title is-4' id='bot-prompts-heading'>Ready-to-copy bot prompts</h2>"
+        "<p class='muted page-lead'>Paste one of these into your job-hunter bot after the MCP client is connected. "
+        f"Replace the placeholder with your own preferences. {revisit}</p>"
+        f"<div class='bot-prompt-list'>{cards}</div>"
+        "</section>"
+    )
+
+
 def _onboarding_page(session: dict[str, Any]) -> str:
     has_token = _has_active_mcp_token(session["user_id"])
+    has_jobs = _user_has_jobs()
     endpoint = html.escape(MCP_ENDPOINT)
     snippet = html.escape(MCP_CONFIG_EXAMPLE)
     if has_token:
@@ -843,6 +940,10 @@ def _onboarding_page(session: dict[str, Any]) -> str:
         step2_state = "is-upcoming"
         step2_badge_class = ""
         step2_badge_text = ""
+    if has_jobs and has_token:
+        step2_state = "is-done"
+        step2_badge_class = "is-success is-light"
+        step2_badge_text = "Done"
     step2_body = (
         "<p class='muted'>jobs.tonton.company works with an MCP agent or client over Streamable HTTP. "
         "Point your client at this endpoint and send your token as a Bearer header.</p>"
@@ -880,8 +981,21 @@ def _onboarding_page(session: dict[str, Any]) -> str:
                 badge_class=step2_badge_class,
                 badge_text=step2_badge_text,
             ),
-            _onboarding_step(3, "Review your first suggested job", step3_body, state="is-upcoming"),
+            _onboarding_step(
+                3,
+                "Review your first suggested job",
+                step3_body,
+                state="is-done" if has_jobs else "is-upcoming",
+                badge_class="is-success is-light" if has_jobs else "",
+                badge_text="Done" if has_jobs else "",
+            ),
         ]
+    )
+    skip = (
+        "<p class='onboarding-skip muted'><a href='/'>Back to the board</a></p>"
+        if has_jobs
+        else "<p class='onboarding-skip muted'>Want to look around first? "
+        "<a href='/?board=1'>View the empty board</a></p>"
     )
     body = f"""
     <div class="onboarding-page">
@@ -892,11 +1006,11 @@ def _onboarding_page(session: dict[str, Any]) -> str:
         You review each role on this website, then track applications on the board and calendar.</p>
       </div>
       <ol class="onboarding-steps">{steps}</ol>
-      <p class="onboarding-skip muted">Want to look around first?
-        <a href="/?board=1">View the empty board</a></p>
+      {_bot_prompts_section()}
+      {skip}
     </div>
     """
-    return _page("Welcome", body, session, active="board")
+    return _page("Welcome", body, session, active="board", copy_script=True)
 
 
 def _archived_section(status: str, label: str, icon_name: str, jobs: list[dict[str, Any]], session: dict[str, Any]) -> str:
@@ -1639,7 +1753,13 @@ def _proposed_nav_count() -> int:
     return len(jobs_by_status().get("proposed", []))
 
 
-def _page(title: str, body: str, session: dict[str, Any] | None, active: str = "") -> str:
+def _page(
+    title: str,
+    body: str,
+    session: dict[str, Any] | None,
+    active: str = "",
+    copy_script: bool = False,
+) -> str:
     nav = ""
     if session:
         csrf = html.escape(session["csrf"], quote=True)
@@ -1674,15 +1794,16 @@ def _page(title: str, body: str, session: dict[str, Any] | None, active: str = "
         f"<span class='brand-name'>Jobs Tracker</span></a>"
         f"{nav}</header>"
     )
-    return _document(title, header + f"<main class='site-main'>{body}</main>")
+    return _document(title, header + f"<main class='site-main'>{body}</main>", copy_script=copy_script)
 
 
-def _document(title: str, body: str) -> str:
+def _document(title: str, body: str, copy_script: bool = False) -> str:
+    script = "<script src='/static/copy.js' defer></script>" if copy_script else ""
     return (
         "<!doctype html><html lang='en' data-theme='light'><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width, initial-scale=1'>"
         f"<title>{html.escape(title)}</title>"
         "<link rel='stylesheet' href='/static/bulma.min.css'>"
         "<link rel='stylesheet' href='/static/app.css'>"
-        f"</head><body>{body}</body></html>"
+        f"</head><body>{body}{script}</body></html>"
     )
