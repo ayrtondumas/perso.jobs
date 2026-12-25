@@ -9,7 +9,7 @@ MINGZAT_LATIN_SHA256 = "52cf1b775e3ac5de52a0d2bd6e9cde285619ac69960b273590a023f0
 MINGZAT_LATIN_EXT_SHA256 = "955198a4cc00ec337693eea2a28f7d95e3fad91a68a35390419bfabd367f2040"
 
 HTML_CSP = (
-    "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'none'; "
+    "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'none'; "
     "form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 )
 
@@ -84,6 +84,14 @@ def test_static_css_is_public_with_cache_and_content_type(make_event):
     assert "bulma.io v1.0.4" in bulma["body"]
     assert "--tap: 44px" in app["body"]
     assert "Mingzat" in app["body"]
+    copy_js = handler(make_event("GET", "/static/copy.js"), None)
+    assert copy_js["statusCode"] == 200
+    assert copy_js["headers"]["content-type"] == "text/javascript; charset=utf-8"
+    assert "navigator.clipboard" in copy_js["body"]
+    assert "data-copy-target" in copy_js["body"]
+    assert "eval(" not in copy_js["body"]
+    assert "innerHTML" not in copy_js["body"]
+    assert "document.write" not in copy_js["body"]
 
 
 def test_static_fonts_are_public_binary_woff2(make_event):

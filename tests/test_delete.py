@@ -126,8 +126,9 @@ def test_job_page_shows_csp_safe_delete_confirmation(make_event):
     assert "<script" not in body.lower()
     assert "onclick" not in body.lower()
     assert csp.startswith("default-src 'none'")
+    assert "script-src 'self'" in csp
     assert "unsafe-inline" not in csp
-    assert "script-src" not in csp
+    assert "unsafe-eval" not in csp
 
 
 def test_authenticated_user_can_permanently_delete_own_job(make_event):

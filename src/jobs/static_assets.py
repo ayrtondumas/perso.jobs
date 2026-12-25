@@ -8,6 +8,7 @@ STATIC_ROOT = Path(__file__).resolve().parent / "static"
 TEXT_ASSETS = {
     "bulma.min.css": "text/css; charset=utf-8",
     "app.css": "text/css; charset=utf-8",
+    "copy.js": "text/javascript; charset=utf-8",
 }
 BINARY_ASSETS = {
     "mingzat-latin-400.woff2": "font/woff2",

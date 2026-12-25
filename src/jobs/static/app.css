@@ -550,7 +550,7 @@ details.archived summary {
 .login .field { margin: 0; }
 .error { color: #c81e1e; margin: 0; }
 .onboarding-page {
-  max-width: 760px;
+  max-width: 880px;
   margin: 0 auto;
 }
 .onboarding-hero { margin-bottom: 20px; }
@@ -661,6 +661,68 @@ details.archived summary {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 .onboarding-skip { margin: 18px 0 0; }
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.bot-prompts { margin: 22px 0 0; }
+.bot-prompts .title.is-4 { margin-bottom: 0.4rem; }
+.bot-prompt-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 14px;
+}
+.bot-prompt {
+  margin: 0;
+  box-shadow: var(--shadow);
+  border: 1px solid var(--line);
+}
+.bot-prompt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.bot-prompt-head .title { margin: 0; min-width: 0; }
+.bot-prompt .copy-button {
+  flex: none;
+  min-height: var(--tap);
+  font-weight: 700;
+}
+.bot-prompt .copy-button[data-copied="true"] {
+  background: #dcfce7;
+  border-color: #86efac;
+  color: #157a3a;
+}
+.bot-prompt-text {
+  display: block;
+  width: 100%;
+  min-height: 12rem;
+  margin: 0;
+  padding: 12px 14px;
+  resize: vertical;
+  field-sizing: content;
+  overflow: auto;
+  background: var(--text);
+  color: var(--background);
+  border: 0;
+  border-radius: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.tokens-page .bot-prompts { margin-top: 28px; }
 .tokens-page { max-width: 920px; margin: 0 auto; }
 .token-create { margin: 16px 0; box-shadow: var(--shadow); }
 .token-created { margin: 16px 0; }
@@ -963,6 +1025,10 @@ table.month td.today { outline: 2px solid var(--indigo); outline-offset: -2px; }
   .onboarding-step { padding: 1rem; }
   .onboarding-step .button,
   .onboarding-step .button.is-primary { width: 100%; }
+  .bot-prompt { padding: 1rem; }
+  .bot-prompt-head { flex-direction: column; align-items: stretch; }
+  .bot-prompt .copy-button { width: 100%; }
+  .bot-prompt-text { min-height: 14rem; font-size: 0.78rem; padding: 10px 12px; }
   .onboarding-snippet { font-size: 0.68rem; padding: 8px 10px; }
   .onboarding-snippet code {
     white-space: pre;
